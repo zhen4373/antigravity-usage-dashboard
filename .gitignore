@@ -2,3 +2,10 @@
 *.log
 .data/
 node_modules/
+.env
+.env.*
+!.env.example
+dist/
+build/
+*.tgz
+*.jsonl

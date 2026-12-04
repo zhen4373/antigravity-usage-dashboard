@@ -57,3 +57,13 @@ A **zero-token-cost, local-only** Model Usage Dashboard for **Antigravity**, pac
 
 - [`PROMPT.md`](./PROMPT.md) — The complete reproduction prompt to paste into Antigravity.
 - [`README.md`](./README.md) — Overview and usage guide.
+- [`LICENSE`](./LICENSE) — MIT License.
+
+---
+
+## Disclaimer & License
+
+- **Unofficial Project**: This is an independent, community-created project and is **not** affiliated with, endorsed by, or sponsored by Google or the Antigravity team. All trademarks belong to their respective owners.
+- **No Warranty & Quota Estimates**: Both [`PROMPT.md`](./PROMPT.md) and any plugin generated from it are provided **"AS IS"**, without warranty of any kind. The rolling 5h/7d quota bars and token metrics are **local estimates** derived from `transcript.jsonl` and may differ from official metering or billing.
+- **Log Format Stability**: The generated dashboard reads `.system_generated/logs/transcript.jsonl`, an internal local log format that may change in future Antigravity updates.
+- **License**: Released under the [MIT License](./LICENSE).
