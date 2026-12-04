@@ -57,6 +57,7 @@ A **zero-token-cost, local-only** Model Usage Dashboard for **Antigravity**, pac
 
 - [`PROMPT.md`](./PROMPT.md) — The complete reproduction prompt to paste into Antigravity.
 - [`README.md`](./README.md) — Overview and usage guide.
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution guidelines.
 - [`LICENSE`](./LICENSE) — MIT License.
 
 ---
