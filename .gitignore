@@ -12,5 +12,6 @@ dist/
 build/
 *.tgz
 *.jsonl
+!plugin/tests/fixtures/*.jsonl
 live-quota-state.json
 hub_*.json
