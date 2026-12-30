@@ -23,7 +23,7 @@ All plugin source files, unit & MCP integration tests, a reproducible single-fil
 ### Prerequisites
 
 - **Antigravity** (Desktop App and/or `agy` CLI)
-- **Node.js** `v18+` (recommended `v20+`) and `npm`
+- **Node.js** `v20+` (recommended `v22+`) and `npm`
 
 ### Option 1: Let Antigravity Agent Install It (Recommended)
 
@@ -144,7 +144,7 @@ By default, `install.mjs` copies the CI-verified pre-built `plugin/app.html` and
 - [`CHANGELOG.md`](./CHANGELOG.md) — Release history and changelog.
 - [`SECURITY.md`](./SECURITY.md) — Security architecture and vulnerability reporting policy.
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution and security guidelines.
-- [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Cross-platform CI matrix (Ubuntu, macOS, Windows × Node 18, 20, 22), reproducible `app.html` check, dependency audit, and installer smoke test.
+- [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Cross-platform CI matrix (Ubuntu, macOS, Windows × Node 20, 22, 24), reproducible `app.html` check, dependency audit, and installer smoke test.
 
 ---
 

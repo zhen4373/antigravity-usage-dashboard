@@ -124,8 +124,8 @@ function parseArgs(argv) {
 
 function checkNodeVersion() {
   const major = Number(process.versions.node.split('.')[0]);
-  if (!Number.isFinite(major) || major < 18) {
-    throw new Error(`Node.js v18+ is required (detected v${process.versions.node}).`);
+  if (!Number.isFinite(major) || major < 20) {
+    throw new Error(`Node.js v20+ is required (detected v${process.versions.node}).`);
   }
 }
 

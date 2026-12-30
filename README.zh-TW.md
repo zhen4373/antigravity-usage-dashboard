@@ -23,7 +23,7 @@
 ### 事前準備
 
 - **Antigravity**（桌面 App 及／或 `agy` CLI）
-- **Node.js** `v18+`（建議 `v20+`）與 `npm`
+- **Node.js** `v20+`（建議 `v22+`）與 `npm`
 
 ### 方式一：交給 Antigravity 代理自動安裝（推薦）
 

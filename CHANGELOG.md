@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Danger threshold validation**: Leaving the danger threshold input blank now falls back to the existing value instead of becoming `0`, and both UI and backend enforce `dangerThreshold < warningThreshold`.
 - **Light theme contrast**: Replaced hardcoded dark-mode white strokes and hover fills in the daily SVG chart, progress tracks, tooltips, badges, and buttons with theme-aware CSS variables (`[data-theme="light"]` and `prefers-color-scheme: light`).
 - **Upgrade prompt language handling**: Updated `PROMPT.md` so upgrades preserve existing `.data/config.json` language by default and pass `--force-config` only when the user explicitly asks to change settings.
-- **Windows test runner**: Replaced shell glob `node --test tests/*.test.mjs` with cross-platform `node tests/run-tests.mjs` for full Node 18+ compatibility across Windows, macOS, and Linux.
+- **Windows test runner**: Replaced shell glob `node --test tests/*.test.mjs` with cross-platform `node tests/run-tests.mjs` for full Node 20+ compatibility across Windows, macOS, and Linux.
 - **Hardening & reliability fixes**:
   - Unignored and tracked the 3 synthetic `plugin/tests/fixtures/*.jsonl` files so CI and clean clones pass `npm test`.
   - Enforced `fs.realpathSync` brain-root symlink containment in `scanTranscripts()`, added a 50 MiB transcript file size limit, and bounded `transcriptCache` to 500 LRU entries.
@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Keyboard accessibility**: Added `/` (focus search), `r` (refresh), `Esc` (close modals), keyboard-activatable table headers and rows, and ARIA dialog/sort attributes.
 - **Transcript format compatibility diagnostics**: Detects missing token fields (`input_tokens` / `output_tokens`) or unrecognized `transcript.jsonl` schemas and displays an explicit warning banner instead of silently reporting `0`.
 - **Comprehensive tests & fixtures**: Added `usage-store.test.mjs`, `server.test.mjs`, `ui-logic.test.mjs`, and sample transcript fixtures under `plugin/tests/fixtures/`.
-- **Cross-platform CI matrix**: Expanded GitHub Actions CI to test Ubuntu, macOS, and Windows across Node 18, 20, and 22, plus runtime dependency audit.
+- **Cross-platform CI matrix**: Expanded GitHub Actions CI to test Ubuntu, macOS, and Windows across Node 20, 22, and 24, plus runtime dependency audit (`engines.node >= 20.0.0`).
 - **Documentation**: Added `SECURITY.md`, Traditional Chinese `README.zh-TW.md`, `CHANGELOG.md`, and dark/light dashboard screenshots.
 
 ### Security
