@@ -120,7 +120,11 @@ const I18N = {
     noDetail: '無法讀取對話明細',
     noSteps: '此對話沒有模型呼叫步驟',
     colModel: '模型',
+    colStep: '步驟',
     colTools: '工具',
+    sourceFilterLabel: '來源篩選',
+    rangeFilterLabel: '時間區間篩選',
+    viewModeFilterLabel: '模型顯示模式',
     liveQuotaTitle: '官方即時額度',
     liveSourceDaemon: 'Local Daemon',
     liveSourceCli: 'agy CLI',
@@ -248,7 +252,11 @@ const I18N = {
     noDetail: 'Failed to load conversation details',
     noSteps: 'No model calls in this conversation',
     colModel: 'Model',
+    colStep: 'Step',
     colTools: 'Tools',
+    sourceFilterLabel: 'Source filter',
+    rangeFilterLabel: 'Time range filter',
+    viewModeFilterLabel: 'Model view mode',
     liveQuotaTitle: 'Live Account Quota',
     liveSourceDaemon: 'Local Daemon',
     liveSourceCli: 'agy CLI',
@@ -376,7 +384,11 @@ const I18N = {
     noDetail: '无法读取对话明细',
     noSteps: '此对话没有模型调用步骤',
     colModel: '模型',
+    colStep: '步骤',
     colTools: '工具',
+    sourceFilterLabel: '来源筛选',
+    rangeFilterLabel: '时间区间筛选',
+    viewModeFilterLabel: '模型显示模式',
     liveQuotaTitle: '官方实时额度',
     liveSourceDaemon: 'Local Daemon',
     liveSourceCli: 'agy CLI',
@@ -609,11 +621,11 @@ function ensureShell() {
             <div class="form-row">
               <div class="form-group">
                 <label for="limit5hInput" id="lbl5hLimit"></label>
-                <input type="number" step="any" min="0.1" class="form-input" id="limit5hInput" />
+                <input type="number" step="any" min="0.001" class="form-input" id="limit5hInput" />
               </div>
               <div class="form-group">
                 <label for="limit7dInput" id="lbl7dLimit"></label>
-                <input type="number" step="any" min="0.1" class="form-input" id="limit7dInput" />
+                <input type="number" step="any" min="0.001" class="form-input" id="limit7dInput" />
               </div>
             </div>
             <div class="form-row">
@@ -883,10 +895,10 @@ async function handleSaveSettings() {
   const prevStrategy = state.data.config.liveQuotaStrategy;
   const saveBtn = document.getElementById('saveLimitBtn');
   if (saveBtn) saveBtn.disabled = true;
-  const saved = await saveQuotaConfig(parsed.values);
+  const saveStatus = await saveQuotaConfig(parsed.values);
   if (saveBtn) saveBtn.disabled = false;
 
-  if (!saved) {
+  if (saveStatus === 'error') {
     if (errEl) {
       errEl.textContent = state.error || t('toolErrorFallback');
       errEl.classList.remove('hidden');
@@ -897,8 +909,9 @@ async function handleSaveSettings() {
   closeOpenModals();
 
   if (
-    parsed.values.enableLiveQuota !== prevLiveEnabled ||
-    parsed.values.liveQuotaStrategy !== prevStrategy
+    saveStatus === 'ok' &&
+    (parsed.values.enableLiveQuota !== prevLiveEnabled ||
+      parsed.values.liveQuotaStrategy !== prevStrategy)
   ) {
     if (parsed.values.enableLiveQuota) {
       fetchLiveQuota({ forceLiveRefresh: false });
@@ -1267,8 +1280,7 @@ function renderFilterSlot({ isAuto = false } = {}) {
     activeEl &&
     (activeEl.id === 'customStartDate' || activeEl.id === 'customEndDate' || activeEl.id === 'applyCustomDatesBtn')
   );
-  if (focusInCustomBar) return;
-  if (isAuto && state.customDatesDirty) return;
+  if (isAuto && (focusInCustomBar || state.customDatesDirty)) return;
 
   const shownStart = state.customDatesDirty ? state.draftStartDate : state.startDate;
   const shownEnd = state.customDatesDirty ? state.draftEndDate : state.endDate;
@@ -1290,7 +1302,7 @@ function renderFilterSlot({ isAuto = false } = {}) {
       <div class="filter-bar">
         <div class="filter-title">${t('filterTitle')}</div>
         <div class="filter-groups">
-          <div class="tabs" role="tablist" aria-label="Source filter">
+          <div class="tabs" role="tablist" aria-label="${escapeHtml(t('sourceFilterLabel'))}">
             ${[
               ['all', t('srcAll')],
               ['app', 'App'],
@@ -1302,7 +1314,7 @@ function renderFilterSlot({ isAuto = false } = {}) {
               )
               .join('')}
           </div>
-          <div class="tabs" role="tablist" aria-label="Time range filter">
+          <div class="tabs" role="tablist" aria-label="${escapeHtml(t('rangeFilterLabel'))}">
             ${[
               ['5h', t('r5h')],
               ['24h', t('r24h')],
@@ -1499,7 +1511,7 @@ function renderModelDistSlot() {
     <div class="card">
       <div class="card-header">
         <div class="card-title-row">${t('modelDistTitle')}</div>
-        <div class="tabs" role="tablist" aria-label="Model view mode">
+        <div class="tabs" role="tablist" aria-label="${escapeHtml(t('viewModeFilterLabel'))}">
           <button class="tab-btn view-tab ${cfg.viewMode === 'card' ? 'active' : ''}" type="button" role="tab" aria-selected="${cfg.viewMode === 'card' ? 'true' : 'false'}" data-view="card">${t('viewCard')}</button>
           <button class="tab-btn view-tab ${cfg.viewMode === 'list' ? 'active' : ''}" type="button" role="tab" aria-selected="${cfg.viewMode === 'list' ? 'true' : 'false'}" data-view="list">${t('viewList')}</button>
         </div>
@@ -1533,7 +1545,7 @@ function renderDailyChart(daily) {
   );
   const maxVal = Math.max(1, ...values);
   const barSlot = plotW / daily.length;
-  const barW = Math.max(6, Math.min(34, barSlot * 0.62));
+  const barW = Math.max(1, Math.min(34, barSlot * 0.62));
 
   const bars = daily
     .map((d, idx) => {
@@ -1826,8 +1838,14 @@ function restoreDashboardFocus(desc) {
   if (desc.type === 'id') {
     target = document.getElementById(desc.value);
   } else if (desc.type === 'attr') {
-    const escaped = String(desc.value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    target = document.querySelector(`#dashboardContainer [${desc.attr}="${escaped}"]`);
+    try {
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(String(desc.value))
+        : String(desc.value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      target = document.querySelector(`#dashboardContainer [${desc.attr}="${escaped}"]`);
+    } catch {
+      target = null;
+    }
   }
   if (target && typeof target.focus === 'function') {
     target.focus({ preventScroll: true });
@@ -1839,6 +1857,7 @@ function renderAllSlots({ isAuto = false } = {}) {
   renderInitialState();
   if (!state.data) return;
 
+  document.documentElement.lang = state.data.config?.language || 'en';
   const focusDesc = captureDashboardFocus();
   syncStaticModalLabels();
   renderHeaderSlot();
@@ -1951,7 +1970,7 @@ function refreshAll(forceLiveRefresh = false) {
 async function saveQuotaConfig(updates) {
   const seq = ++state.usageSeq;
   state.usageInFlight += 1;
-  let ok = false;
+  let status = 'error';
   try {
     const args = {
       ...updates,
@@ -1967,26 +1986,31 @@ async function saveQuotaConfig(updates) {
       name: 'save_quota_config',
       arguments: args,
     });
-    if (seq !== state.usageSeq) return false;
+    if (seq !== state.usageSeq) return 'stale';
     const parsed = extractToolResultPayload(res, t('toolErrorFallback'));
     if (parsed.ok) {
       state.data = parsed.data;
       state.error = null;
-      ok = true;
+      status = 'ok';
     } else {
       state.error = parsed.error;
     }
   } catch (err) {
-    if (seq !== state.usageSeq) return false;
+    if (seq !== state.usageSeq) return 'stale';
     state.error = err?.message || String(err);
   } finally {
     state.usageInFlight = Math.max(0, state.usageInFlight - 1);
     if (seq === state.usageSeq) {
-      if (ok) renderAllSlots();
-      else renderErrorBannerSlot();
+      if (status === 'ok') renderAllSlots();
+      else {
+        renderErrorBannerSlot();
+        if (state.usageInFlight === 0) renderHeaderSlot();
+      }
+    } else if (state.usageInFlight === 0) {
+      renderHeaderSlot();
     }
   }
-  return ok;
+  return status;
 }
 
 async function openConversationModal(convKey, triggerEl) {
@@ -2009,8 +2033,9 @@ async function openConversationModal(convKey, triggerEl) {
     });
     if (reqSeq !== state.detailSeq || !modal.classList.contains('open')) return;
     const detail = res?.structuredContent;
-    if (!detail || !detail.steps) {
-      bodyEl.innerHTML = `<div class="empty-state">${t('noDetail')}</div>`;
+    if (!detail || detail.error || !Array.isArray(detail.steps)) {
+      titleEl.textContent = t('noDetail');
+      bodyEl.innerHTML = `<div class="empty-state">${escapeHtml(detail?.error || t('noDetail'))}</div>`;
       return;
     }
 
@@ -2023,7 +2048,7 @@ async function openConversationModal(convKey, triggerEl) {
           <table>
             <thead>
               <tr>
-                <th>Step</th>
+                <th>${t('colStep')}</th>
                 <th>${t('colModel')}</th>
                 <th class="num">${t('colInput')}</th>
                 <th class="num">${t('colCache')}</th>
@@ -2104,6 +2129,9 @@ app.ontoolresult = (result) => {
   state.customDatesDirty = false;
   state.error = null;
   renderAllSlots();
+  if (state.data?.config?.enableLiveQuota !== false && !state.liveQuota && !state.liveLoading) {
+    fetchLiveQuota({ forceLiveRefresh: false, isAuto: false });
+  }
   setupAutoRefresh();
 };
 

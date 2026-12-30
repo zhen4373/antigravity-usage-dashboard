@@ -66,8 +66,11 @@ function parseOptionalNumber(raw, fallback) {
 export function formatLimitMillions(tokens, fallback = '20') {
   const n = Number(tokens);
   if (!Number.isFinite(n) || n <= 0) return fallback;
-  const millions = Number((n / 1_000_000).toFixed(2));
-  return String(millions > 0 ? millions : 0.1);
+  const raw = n / 1_000_000;
+  const formatted = raw >= 0.01
+    ? Number(raw.toFixed(2)).toString()
+    : raw.toFixed(6).replace(/\.?0+$/, '');
+  return formatted && Number(formatted) > 0 ? formatted : fallback;
 }
 
 export function extractToolResultPayload(res, fallbackMsg = 'Request failed') {

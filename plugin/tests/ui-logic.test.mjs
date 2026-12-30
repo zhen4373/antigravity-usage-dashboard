@@ -158,6 +158,8 @@ test('parseSettingsFormValues validates after rounding, formatLimitMillions pres
   assert.equal(roundedCollision.errorCode, 'danger_gte_warning');
 
   assert.equal(formatLimitMillions(400_000), '0.4');
+  assert.equal(formatLimitMillions(4_000), '0.004');
+  assert.equal(formatLimitMillions(500), '0.0005');
   assert.equal(formatLimitMillions(20_000_000), '20');
   assert.equal(formatLimitMillions(1_250_000), '1.25');
 
