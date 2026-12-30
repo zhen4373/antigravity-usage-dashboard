@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Light theme contrast**: Replaced hardcoded dark-mode white strokes and hover fills in the daily SVG chart, progress tracks, tooltips, badges, and buttons with theme-aware CSS variables (`[data-theme="light"]` and `prefers-color-scheme: light`).
 - **Upgrade prompt language handling**: Updated `PROMPT.md` so upgrades preserve existing `.data/config.json` language by default and pass `--force-config` only when the user explicitly asks to change settings.
 - **Windows test runner**: Replaced shell glob `node --test tests/*.test.mjs` with cross-platform `node tests/run-tests.mjs` for full Node 18+ compatibility across Windows, macOS, and Linux.
+- **Hardening & reliability fixes**:
+  - Unignored and tracked the 3 synthetic `plugin/tests/fixtures/*.jsonl` files so CI and clean clones pass `npm test`.
+  - Enforced `fs.realpathSync` brain-root symlink containment in `scanTranscripts()`, added a 50 MiB transcript file size limit, and bounded `transcriptCache` to 500 LRU entries.
+  - Guarded `getConversationDetails()` against `null` JSONL lines and extra colons in `convKey`; sanitized negative/non-finite token counts to `0`; excluded undated events (`ts === 0`) when filtering by custom date ranges.
+  - Capped live quota wait in `open_usage_dashboard` (`openLiveQuotaTimeoutMs = 1500`) so cold daemon/CLI probes do not block initial dashboard opens.
+  - Hardened `antigravity-quota.mjs`: stripped surrounding quotes on Windows `PATH` entries and used `pathMod.join`, added a total RPC deadline timer, prevented serving empty cached limits, deduplicated concurrent in-flight quota probes, and switched `config.json` / `live-quota-state.json` writes to atomic temp-file rename with `0600` permissions.
+  - Enforced WCAG AA (`>= 4.5:1`) contrast ratios across dark, `[data-theme="light"]`, and `prefers-color-scheme: light` themes with automated regression tests (`a11y-contrast.test.mjs`).
+  - Handled MCP `{ isError: true }` responses and `app.connect()` rejections with the Retry card; tracked `usageInFlight` in `saveQuotaConfig`, guarded `ontoolresult` and `openConversationModal` against stale out-of-order responses, kept the Settings modal open on save error, and validated threshold ordering after rounding.
+  - Preserved keyboard focus, dirty custom date edits, hovered chart tooltips, and focused `#pageSizeSelect` across 15s auto-refresh; added modal Tab focus trap, localized `aria-label`s, `role="tablist"`/`role="tab"`/`aria-selected`/`aria-pressed`, `preserveAspectRatio="xMidYMid meet"` on the daily chart SVG, decimal-safe limit editing (`0.1M`+), and export failure toast feedback.
+  - Blocked in-place `install.mjs --dir=./plugin` overwrite/uninstall, fixed `~username` expansion, and isolated `HOME`/`USERPROFILE` in `scripts/ci-smoke.mjs`.
 
 ### Added
 - **Transcript file mtime/size cache**: `usage-store.mjs` caches parsed `transcript.jsonl` files by `(mtimeMs, size)` and prunes deleted files automatically.
