@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: plugin/package-lock.json
+
+      - name: Install plugin dependencies
+        working-directory: plugin
+        run: npm ci --no-audit --no-fund
+
+      - name: Run unit tests
+        working-directory: plugin
+        run: npm test
+
+      - name: Verify reproducible app.html build
+        run: |
+          node plugin/build-ui.mjs
+          git diff --exit-code plugin/app.html
+
+      - name: End-to-end install, upgrade, and uninstall check
+        run: |
+          node install.mjs --dir=/tmp/ci-usage-dashboard --lang=en --strategy=daemon-first
+          test -f /tmp/ci-usage-dashboard/mcp_config.json
+          test -f /tmp/ci-usage-dashboard/.data/config.json
+          node install.mjs --dir=/tmp/ci-usage-dashboard --lang=zh-TW
+          grep -q '"language": "en"' /tmp/ci-usage-dashboard/.data/config.json
+          node install.mjs --dir=/tmp/ci-usage-dashboard --uninstall
+          test -f /tmp/ci-usage-dashboard/.data/config.json
+          node install.mjs --dir=/tmp/ci-usage-dashboard --uninstall --purge-data
+          test ! -e /tmp/ci-usage-dashboard

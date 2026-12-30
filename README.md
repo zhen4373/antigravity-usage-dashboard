@@ -1,8 +1,67 @@
 # Antigravity Usage Dashboard
 
-A **zero-token-cost, local-only** Model Usage & Live Quota Dashboard for **Antigravity**, packaged as an MCP App plugin. Instead of shipping pre-built binaries, this repository provides a single copy-paste prompt ([`PROMPT.md`](./PROMPT.md)) so your Antigravity agent can build, upgrade, test, and verify the plugin directly on your machine.
+A **zero-token-cost, local-only** Model Usage & Live Quota Dashboard for **Antigravity**, packaged as a ready-to-install MCP App plugin.
+
+All plugin source files, unit tests, a reproducible single-file UI bundle (`plugin/app.html`), and a cross-platform Node.js installer (`install.mjs`) live right in this repository—so you (or your Antigravity agent) can install and upgrade it from GitHub in seconds, just like an app.
 
 > **Privacy & Zero Extra Token Cost**: Everything stays strictly on your machine. Live quota checks talk only to your local loopback Antigravity daemon (`~/.gemini/antigravity/daemon/*.json`) or the signed-in `agy` CLI (`agy usage --json`) with caching and 30-minute failure backoff, while detailed token analytics are parsed from local `transcript.jsonl` files. Opening the dashboard, switching filters, and 15-second auto-refresh communicate only between the local iframe UI and your local Node.js MCP server—**no LLM API calls are ever made**.
+
+---
+
+## Install in 10 Seconds
+
+### Prerequisites
+
+- **Antigravity** (Desktop App and/or `agy` CLI)
+- **Node.js** `v18+` (recommended `v20+`) and `npm`
+
+### Option 1: Let Antigravity Agent Install It (Recommended)
+
+Open a chat in Antigravity and paste either:
+
+```text
+Install https://github.com/zhen4373/antigravity-usage-dashboard
+```
+
+or copy [`PROMPT.md`](./PROMPT.md) for guided language selection and upgrade confirmation. Your agent will download the repo, run `node install.mjs`, verify the MCP handshake, and give you a one-click link to enable the plugin.
+
+### Option 2: One-Line Terminal Install / Upgrade
+
+**macOS / Linux:**
+
+```bash
+tmp=$(mktemp -d) && git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" && rm -rf "$tmp"
+```
+
+**Windows (PowerShell):**
+
+```powershell
+$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs"; Remove-Item -Recurse -Force $tmp
+```
+
+> **Upgrading**: Re-run the exact same command to upgrade in place—`install.mjs` automatically preserves your `.data/` settings and cache.
+
+#### Installer Options (`node install.mjs --help`)
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `--dir=<path>` | `~/.gemini/config/plugins/usage-dashboard` | Custom install location |
+| `--lang=<code>` | `en` | Initial UI language (`en`, `zh-TW`, `zh-CN`) |
+| `--strategy=<mode>` | `daemon-first` | Live quota strategy (`daemon-first`, `cli-first`, `daemon-only`, `cli-only`, `disabled`) |
+| `--limit-5h=<M>` | `20` | Default Rolling 5-hour transcript token limit (millions) |
+| `--limit-7d=<M>` | `100` | Default Rolling 7-day transcript token limit (millions) |
+| `--rebuild` | `false` | Install devDependencies and rebuild `app.html` locally from `src/` via `esbuild` |
+| `--node-cmd=<path>` | `process.execPath` | Node binary path written into `mcp_config.json` |
+| `--force-config` | `false` | Overwrite existing `.data/config.json` values with CLI flags |
+| `--uninstall` | `false` | Remove plugin files (preserves `.data/`; add `--purge-data` to delete `.data/` too) |
+| `--dry-run` | `false` | Preview actions and generated `mcp_config.json` without modifying disk |
+
+### Activate & Open
+
+Once `install.mjs` finishes and reports **Verified MCP server**:
+
+1. Enable or restart `usage-dashboard_dashboard` under **Customizations / MCP Servers** in Antigravity (reload the window if it is a first-time install).
+2. Click **Usage Dashboard** under **Plugins** in the left sidebar (or from the side pane `+` menu).
 
 ---
 
@@ -17,7 +76,7 @@ A **zero-token-cost, local-only** Model Usage & Live Quota Dashboard for **Antig
   - Interactive daily stacked bar chart with hover tooltips and cache-read toggle
   - Top 12 most-used tools
   - Searchable, sortable conversation table with a per-step detail modal
-  - **Privacy Mode** toggle (blurs/masks conversation titles), configurable warning/danger thresholds, and multi-language UI (`English`, `Traditional Chinese`, `Simplified Chinese`)
+  - **Privacy Mode** toggle (masks conversation titles), configurable warning/danger thresholds, and 3-language UI (`English`, `Traditional Chinese`, `Simplified Chinese`)
 - **Source & Time Filters**: Filter by `All Sources` / `App` / `CLI` and `5 Hours` / `24 Hours` / `7 Days` / `30 Days` / `All`.
 
 ---
@@ -35,37 +94,18 @@ Live quota polling uses a local-only, fault-tolerant fallback chain (default str
 
 ---
 
-## Prerequisites
+## Local Development & Verification
 
-- **Antigravity** (Desktop App and/or `agy` CLI)
-- **Node.js** `v18+` (recommended `v20+`) and `npm`
+```bash
+cd plugin
+npm ci
+npm test          # Run antigravity-quota unit tests
+npm run build     # Rebuild self-contained app.html from src/
+cd ..
+node install.mjs --dir=/tmp/test-usage-dashboard --lang=en
+```
 
----
-
-## How to Use
-
-1. **Copy the Prompt**  
-   Open [`PROMPT.md`](./PROMPT.md) and copy its entire contents.
-
-2. **Optional: Customize Placeholders**  
-   Before or when pasting, you can replace any of these optional placeholders (or leave them as-is to use the defaults):
-   | Placeholder | Default | Description |
-   | :--- | :--- | :--- |
-   | `[PLUGIN_DIR]` | `~/.gemini/config/plugins/usage-dashboard/` (macOS/Linux)<br>`%USERPROFILE%\.gemini\config\plugins\usage-dashboard\` (Windows) | Install location for the plugin |
-   | `[DEFAULT_LANGUAGE]` | `English` | Dashboard UI and menu title language |
-   | `[LIVE_QUOTA_STRATEGY]` | `daemon-first` | Live quota strategy (`daemon-first`, `cli-first`, `daemon-only`, `cli-only`, or `disabled`) |
-   | `[DEFAULT_5H_LIMIT]` | `20M` | Default Rolling 5-hour transcript token limit |
-   | `[DEFAULT_7D_LIMIT]` | `100M` | Default Rolling 7-day transcript token limit |
-
-3. **Paste into Antigravity Chat**  
-   Start a new chat in Antigravity, paste the prompt, and send it.
-   - If `[PLUGIN_DIR]` already exists (e.g., upgrading an older installation), the agent will ask before overwriting.
-   - It will also ask your preferred UI language (e.g., English, Traditional Chinese, Simplified Chinese, Japanese).
-
-4. **Activate & Open the Dashboard**  
-   Once the agent finishes building and running verification tests:
-   - Restart or enable `usage-dashboard_dashboard` under **Customizations / MCP Servers** (reload the Antigravity window if needed).
-   - Click **Usage Dashboard** under **Plugins** in the left sidebar (or from the side pane `+` menu).
+By default, `install.mjs` copies the CI-verified pre-built `plugin/app.html` and installs only runtime dependencies (`npm ci --omit=dev`), avoiding `esbuild` native binary postinstall issues. Pass `--rebuild` if you prefer compiling `app.html` locally from `src/`.
 
 ---
 
@@ -74,19 +114,23 @@ Live quota polling uses a local-only, fault-tolerant fallback chain (default str
 - **Live Account Quota shows unavailable or "Not signed in"**: Keep Antigravity Desktop App running (so `~/.gemini/antigravity/daemon/*.json` is active) or sign in once via `agy` in your terminal, then click **Check Now** (after the 60-second CLI cooldown). You can also switch strategies or disable live quota checks in **Settings**.
 - **Using a raw Gemini API key**: Official Antigravity quota buckets are tied to signed-in consumer/enterprise accounts and are not exposed for raw API keys. Local `transcript.jsonl` estimates and all analytics charts continue to work normally.
 - **Dashboard entry doesn't appear after install/upgrade**: Restart `usage-dashboard_dashboard` under **Customizations / MCP Servers** and reload the Antigravity window.
+- **Node version manager (`nvm` / `fnm` / Homebrew) on macOS**: `install.mjs` writes `process.execPath` (the resolved absolute path to `node`) into `mcp_config.json` automatically so GUI-launched Antigravity can start the server reliably. Pass `--node-cmd=node` only if you specifically want a `PATH` lookup.
 
 ---
 
 ## Repository Contents
 
-- [`PROMPT.md`](./PROMPT.md) — The complete install/upgrade prompt to paste into Antigravity.
-- [`README.md`](./README.md) — Architecture overview, usage guide, and troubleshooting.
+- [`install.mjs`](./install.mjs) — Cross-platform installer, updater, uninstaller, and MCP handshake verifier.
+- [`plugin/`](./plugin/) — Complete Antigravity MCP App plugin source, pre-built `app.html`, and unit tests.
+- [`PROMPT.md`](./PROMPT.md) — Short agent-friendly install/upgrade prompt referencing this GitHub repo.
+- [`README.md`](./README.md) — Installation, architecture overview, and troubleshooting.
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution and security guidelines.
+- [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Automated tests, reproducible `app.html` build check, and installer smoke test.
 
 ---
 
 ## Disclaimer
 
 - **Unofficial Project**: This is an independent, community-created project and is **not** affiliated with, endorsed by, or sponsored by Google or the Antigravity team. All trademarks belong to their respective owners.
-- **No Warranty & Quota Accuracy**: Both [`PROMPT.md`](./PROMPT.md) and any plugin generated from it are provided **"AS IS"**, without warranty of any kind. Live quota panels reflect data reported by the local Antigravity daemon or `agy` CLI (which may be unavailable when using a raw API key), while the rolling 5h/7d token bars remain **local estimates** derived from `transcript.jsonl`.
-- **Internal Format Stability**: The generated dashboard reads `.system_generated/logs/transcript.jsonl`, local daemon discovery files (`~/.gemini/antigravity/daemon/*.json`), and `agy usage --json` output, which may change in future Antigravity updates.
+- **No Warranty & Quota Accuracy**: This repository and the installed plugin are provided **"AS IS"**, without warranty of any kind. Live quota panels reflect data reported by the local Antigravity daemon or `agy` CLI (which may be unavailable when using a raw API key), while the rolling 5h/7d token bars remain **local estimates** derived from `transcript.jsonl`.
+- **Internal Format Stability**: The dashboard reads `.system_generated/logs/transcript.jsonl`, local daemon discovery files (`~/.gemini/antigravity/daemon/*.json`), and `agy usage --json` output, which may change in future Antigravity updates.

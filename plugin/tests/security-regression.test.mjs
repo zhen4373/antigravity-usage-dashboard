@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  saveConfig,
+  getUsageSummary,
+  getConversationDetails,
+} from '../usage-store.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+
+function writeTranscript(brainDir, convId, lines) {
+  const logDir = path.join(brainDir, convId, '.system_generated', 'logs');
+  fs.mkdirSync(logDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(logDir, 'transcript.jsonl'),
+    `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`,
+    'utf8'
+  );
+}
+
+test('privacyMode redacts conversation titles server-side in summary and details', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-privacy-test-'));
+  const dataDir = path.join(tmp, '.data');
+  const brainDir = path.join(tmp, 'brain');
+  try {
+    const nowIso = new Date().toISOString();
+    writeTranscript(brainDir, 'conv-secret', [
+      { type: 'USER_INPUT', created_at: nowIso, content: '<USER_REQUEST>Top secret acquisition deal</USER_REQUEST>' },
+      {
+        type: 'PLANNER_RESPONSE',
+        created_at: nowIso,
+        step_index: '<img src=x onerror=alert(1)>',
+        model: 'gemini-3-pro',
+        input_tokens: 100,
+        cache_read_tokens: 50,
+        output_tokens: 25,
+        tool_calls: [{ name: 'read_file' }],
+      },
+    ]);
+
+    saveConfig(dataDir, { privacyMode: true });
+    const brainRoots = [{ source: 'app', dir: brainDir }];
+
+    const summary = getUsageSummary({ dataDir, range: '24h', source: 'app', brainRoots });
+    assert.equal(summary.conversations.length, 1);
+    assert.equal(summary.conversations[0].title, '');
+    assert.equal(JSON.stringify(summary).includes('Top secret acquisition'), false);
+
+    const details = getConversationDetails('app:conv-secret', dataDir, { brainRoots });
+    assert.equal(details.title, '');
+    assert.equal(details.steps.length, 1);
+    // Non-numeric step_index must be coerced to 0 (prevents HTML injection sink)
+    assert.equal(details.steps[0].stepIndex, 0);
+    assert.equal(typeof details.steps[0].stepIndex, 'number');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('getConversationDetails blocks path traversal and escaping symlinks', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-traversal-test-'));
+  const brainDir = path.join(tmp, 'brain');
+  const outsideDir = path.join(tmp, 'outside');
+  fs.mkdirSync(brainDir, { recursive: true });
+  fs.mkdirSync(path.join(outsideDir, '.system_generated', 'logs'), { recursive: true });
+  fs.writeFileSync(
+    path.join(outsideDir, '.system_generated', 'logs', 'transcript.jsonl'),
+    `${JSON.stringify({ type: 'USER_INPUT', content: 'outside secret' })}\n`,
+    'utf8'
+  );
+
+  try {
+    const brainRoots = [{ source: 'app', dir: brainDir }];
+    assert.equal(getConversationDetails('app:../outside', null, { brainRoots }).error, 'Conversation not found');
+    assert.equal(getConversationDetails('app:.', null, { brainRoots }).error, 'Conversation not found');
+    assert.equal(getConversationDetails('app:a/b', null, { brainRoots }).error, 'Conversation not found');
+
+    if (process.platform !== 'win32') {
+      fs.symlinkSync(outsideDir, path.join(brainDir, 'linked-outside'));
+      const res = getConversationDetails('app:linked-outside', null, { brainRoots });
+      assert.equal(res.error, 'Conversation not found');
+      assert.deepEqual(res.steps, []);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('install.mjs --uninstall refuses to delete an unrecognized directory', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-uninstall-guard-'));
+  const sentinel = path.join(tmp, 'important.txt');
+  fs.writeFileSync(sentinel, 'do-not-delete', 'utf8');
+  try {
+    const res = spawnSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'install.mjs'), `--dir=${tmp}`, '--uninstall', '--purge-data'],
+      { encoding: 'utf8' }
+    );
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /Refusing to uninstall/);
+    assert.equal(fs.existsSync(sentinel), true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
