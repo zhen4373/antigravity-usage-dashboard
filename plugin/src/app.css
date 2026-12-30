@@ -3,8 +3,8 @@
   --bg-card: var(--color-background-secondary, #14171c);
   --bg-elevated: var(--color-background-tertiary, #1b1f26);
   --text-main: var(--color-text-primary, #f1f5f9);
-  --text-muted: var(--color-text-secondary, #94a3b8);
-  --text-dim: var(--color-text-tertiary, #64748b);
+  --text-muted: var(--color-text-secondary, #cbd5e1);
+  --text-dim: var(--color-text-tertiary, #94a3b8);
   --border-subtle: var(--color-border-primary, rgba(255, 255, 255, 0.08));
   --border-strong: var(--color-border-secondary, rgba(255, 255, 255, 0.14));
   --hover-bg: rgba(255, 255, 255, 0.08);
@@ -16,10 +16,13 @@
   --tooltip-bg: #111419;
   --tooltip-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   --modal-backdrop: rgba(0, 0, 0, 0.65);
-  --accent-blue: #3b82f6;
+  --accent-blue: #2563eb;
   --accent-green: #10b981;
   --accent-amber: #f59e0b;
   --accent-red: #ef4444;
+  --status-green-text: #34d399;
+  --status-amber-text: #fbbf24;
+  --status-red-text: #f87171;
   --badge-blue-bg: rgba(59, 130, 246, 0.16);
   --badge-blue-border: rgba(59, 130, 246, 0.45);
   --badge-blue-text: #93c5fd;
@@ -41,7 +44,7 @@
   --bg-elevated: var(--color-background-tertiary, #f1f5f9);
   --text-main: var(--color-text-primary, #0f172a);
   --text-muted: var(--color-text-secondary, #475569);
-  --text-dim: var(--color-text-tertiary, #64748b);
+  --text-dim: var(--color-text-tertiary, #4b5563);
   --border-subtle: var(--color-border-primary, rgba(15, 23, 42, 0.10));
   --border-strong: var(--color-border-secondary, rgba(15, 23, 42, 0.18));
   --hover-bg: rgba(15, 23, 42, 0.06);
@@ -53,6 +56,10 @@
   --tooltip-bg: #ffffff;
   --tooltip-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
   --modal-backdrop: rgba(15, 23, 42, 0.42);
+  --accent-blue: #2563eb;
+  --status-green-text: #047857;
+  --status-amber-text: #92400e;
+  --status-red-text: #b91c1c;
   --badge-blue-bg: rgba(37, 99, 235, 0.10);
   --badge-blue-border: rgba(37, 99, 235, 0.30);
   --badge-blue-text: #1d4ed8;
@@ -61,7 +68,7 @@
   --badge-green-text: #047857;
   --badge-amber-bg: rgba(217, 119, 6, 0.12);
   --badge-amber-border: rgba(217, 119, 6, 0.32);
-  --badge-amber-text: #b45309;
+  --badge-amber-text: #92400e;
   --badge-red-bg: rgba(220, 38, 38, 0.10);
   --badge-red-border: rgba(220, 38, 38, 0.32);
   --badge-red-text: #b91c1c;
@@ -74,7 +81,7 @@
     --bg-elevated: var(--color-background-tertiary, #f1f5f9);
     --text-main: var(--color-text-primary, #0f172a);
     --text-muted: var(--color-text-secondary, #475569);
-    --text-dim: var(--color-text-tertiary, #64748b);
+    --text-dim: var(--color-text-tertiary, #4b5563);
     --border-subtle: var(--color-border-primary, rgba(15, 23, 42, 0.10));
     --border-strong: var(--color-border-secondary, rgba(15, 23, 42, 0.18));
     --hover-bg: rgba(15, 23, 42, 0.06);
@@ -86,6 +93,10 @@
     --tooltip-bg: #ffffff;
     --tooltip-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
     --modal-backdrop: rgba(15, 23, 42, 0.42);
+    --accent-blue: #2563eb;
+    --status-green-text: #047857;
+    --status-amber-text: #92400e;
+    --status-red-text: #b91c1c;
     --badge-blue-bg: rgba(37, 99, 235, 0.10);
     --badge-blue-border: rgba(37, 99, 235, 0.30);
     --badge-blue-text: #1d4ed8;
@@ -94,7 +105,7 @@
     --badge-green-text: #047857;
     --badge-amber-bg: rgba(217, 119, 6, 0.12);
     --badge-amber-border: rgba(217, 119, 6, 0.32);
-    --badge-amber-text: #b45309;
+    --badge-amber-text: #92400e;
     --badge-red-bg: rgba(220, 38, 38, 0.10);
     --badge-red-border: rgba(220, 38, 38, 0.32);
     --badge-red-text: #b91c1c;
@@ -213,7 +224,7 @@ body {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #2563eb;
+  background: #1d4ed8;
 }
 
 /* Status & Diagnostic Banners */
@@ -339,11 +350,11 @@ body {
 .quota-pct {
   font-size: 14px;
   font-weight: 700;
-  color: var(--accent-green);
+  color: var(--status-green-text);
 }
 
-.quota-pct.warn { color: var(--accent-amber); }
-.quota-pct.danger { color: var(--accent-red); }
+.quota-pct.warn { color: var(--status-amber-text); }
+.quota-pct.danger { color: var(--status-red-text); }
 
 .progress-track {
   width: 100%;
@@ -564,6 +575,12 @@ body {
   position: relative;
   width: 100%;
   height: 190px;
+}
+
+.chart-wrap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .chart-tooltip {
