@@ -138,3 +138,35 @@ test('install.mjs --uninstall refuses to delete an unrecognized directory', () =
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('install.mjs refuses to install into source plugin directory and does not mis-expand ~username', () => {
+  const sourcePluginDir = path.join(REPO_ROOT, 'plugin');
+  const selfInstall = spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, 'install.mjs'), `--dir=${sourcePluginDir}`, '--dry-run'],
+    { encoding: 'utf8' }
+  );
+  assert.notEqual(selfInstall.status, 0);
+  assert.match(selfInstall.stderr, /Refusing to install/i);
+  assert.equal(fs.existsSync(path.join(sourcePluginDir, 'src')), true);
+
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-tilde-home-'));
+  const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-tilde-cwd-'));
+  try {
+    const tildeRes = spawnSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'install.mjs'), '--dir=~notahome', '--dry-run'],
+      {
+        cwd: tmpCwd,
+        encoding: 'utf8',
+        env: { ...process.env, HOME: tmpHome, USERPROFILE: tmpHome },
+      }
+    );
+    assert.equal(tildeRes.status, 0);
+    assert.equal(tildeRes.stdout.includes(path.join(tmpHome, 'notahome')), false);
+    assert.ok(tildeRes.stdout.includes(path.resolve(tmpCwd, '~notahome')));
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+    fs.rmSync(tmpCwd, { recursive: true, force: true });
+  }
+});

@@ -83,7 +83,13 @@ function parseArgs(argv) {
     } else if (raw.startsWith('--dir=')) {
       const val = raw.slice('--dir='.length).trim();
       if (!val) throw new Error('--dir cannot be empty');
-      opts.dir = val.startsWith('~') ? path.join(os.homedir(), val.slice(1)) : path.resolve(val);
+      if (val === '~') {
+        opts.dir = os.homedir();
+      } else if (val.startsWith('~/') || val.startsWith('~\\')) {
+        opts.dir = path.join(os.homedir(), val.slice(2));
+      } else {
+        opts.dir = path.resolve(val);
+      }
     } else if (raw.startsWith('--lang=')) {
       const val = raw.slice('--lang='.length).trim();
       if (!VALID_LANGS.has(val)) {
@@ -352,7 +358,13 @@ function verifyMcpHandshake(targetDir) {
 function assertUninstallTargetSafe(targetDir) {
   const resolved = path.resolve(targetDir);
   const home = path.resolve(os.homedir());
-  if (resolved === home || path.dirname(resolved) === resolved) {
+  const sourceResolved = path.resolve(SOURCE_PLUGIN_DIR);
+  if (
+    resolved === home ||
+    path.dirname(resolved) === resolved ||
+    resolved === sourceResolved ||
+    sourceResolved.startsWith(`${resolved}${path.sep}`)
+  ) {
     throw new Error(`Refusing to uninstall from unsafe target directory: ${resolved}`);
   }
   const manifestPath = path.join(resolved, 'plugin.json');
@@ -370,6 +382,9 @@ function assertUninstallTargetSafe(targetDir) {
 
 function handleUninstall(opts) {
   const targetDir = path.resolve(opts.dir);
+  if (targetDir === path.resolve(SOURCE_PLUGIN_DIR)) {
+    throw new Error(`Refusing to install directly into the repository source directory: ${targetDir}`);
+  }
   if (!fs.existsSync(targetDir)) {
     console.log(`Nothing to uninstall: ${targetDir} does not exist.`);
     return;
@@ -422,6 +437,9 @@ async function main() {
   }
 
   const targetDir = path.resolve(opts.dir);
+  if (targetDir === path.resolve(SOURCE_PLUGIN_DIR)) {
+    throw new Error(`Refusing to install directly into the repository source directory: ${targetDir}`);
+  }
   const srcManifest = readJsonSafe(path.join(SOURCE_PLUGIN_DIR, 'plugin.json')) || {};
   const existingManifest = readJsonSafe(path.join(targetDir, 'plugin.json'));
   const isUpgrade = Boolean(existingManifest);
