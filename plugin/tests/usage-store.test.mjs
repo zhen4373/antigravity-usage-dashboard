@@ -9,6 +9,7 @@ import {
   saveConfig,
   normalizeConfig,
   getUsageSummary,
+  getConversationDetails,
   clearTranscriptCache,
 } from '../usage-store.mjs';
 
@@ -255,6 +256,73 @@ test('transcript format compatibility diagnostics flag missing token fields and 
     const unknownRes = getUsageSummary({ dataDir, range: 'all', brainRoots: [{ source: 'app', dir: unknownBrain }] });
     assert.equal(unknownRes.diagnostics.formatWarningCode, 'unrecognized_transcript_format');
     assert.equal(unknownRes.diagnostics.unrecognizedFiles, 1);
+  } finally {
+    clearTranscriptCache();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('getConversationDetails skips null JSONL lines and rejects convKey with extra colons', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-details-hardening-'));
+  const dataDir = path.join(tmp, '.data');
+  const brainDir = path.join(tmp, 'brain');
+  try {
+    const raw = [
+      'null',
+      JSON.stringify({ type: 'USER_INPUT', content: '<USER_REQUEST>Null line test</USER_REQUEST>' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 1, model: 'gemini-3-pro', input_tokens: 100, cache_read_tokens: 0, output_tokens: 50 }),
+    ].join('\n');
+    writeTranscript(brainDir, 'conv-null', raw);
+    const brainRoots = [{ source: 'app', dir: brainDir }];
+
+    const details = getConversationDetails('app:conv-null', dataDir, { brainRoots });
+    assert.equal(details.error, undefined);
+    assert.equal(details.steps.length, 1);
+    assert.equal(details.steps[0].totalTokens, 150);
+
+    const malformed = getConversationDetails('app:conv-null:extra', dataDir, { brainRoots });
+    assert.equal(malformed.error, 'Conversation not found');
+    assert.deepEqual(malformed.steps, []);
+  } finally {
+    clearTranscriptCache();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('negative/non-finite token values are sanitized to 0 and custom date range excludes undated events', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-token-sanitize-'));
+  const dataDir = path.join(tmp, '.data');
+  const brainDir = path.join(tmp, 'brain');
+  try {
+    writeTranscript(brainDir, 'conv-bad-tokens', [
+      { type: 'USER_INPUT', created_at: '2026-11-10T10:00:00.000Z', content: 'Bad tokens' },
+      { type: 'PLANNER_RESPONSE', created_at: '2026-11-10T10:05:00.000Z', step_index: 1, model: 'gemini-3-pro', input_tokens: -500, cache_read_tokens: 'Infinity', output_tokens: 200 },
+      { type: 'PLANNER_RESPONSE', created_at: null, step_index: 2, model: 'gemini-3-pro', input_tokens: 300, cache_read_tokens: 0, output_tokens: 100 },
+    ]);
+    const brainRoots = [{ source: 'app', dir: brainDir }];
+
+    const all = getUsageSummary({ dataDir, range: 'all', source: 'all', brainRoots });
+    assert.equal(all.summary.inputTokens, 300);
+    assert.equal(all.summary.cacheReadTokens, 0);
+    assert.equal(all.summary.outputTokens, 300);
+    assert.equal(all.summary.totalTokens, 600);
+
+    const details = getConversationDetails('app:conv-bad-tokens', dataDir, { brainRoots });
+    assert.equal(details.steps[0].inputTokens, 0);
+    assert.equal(details.steps[0].cacheReadTokens, 0);
+    assert.equal(details.steps[0].outputTokens, 200);
+    assert.equal(details.steps[0].totalTokens, 200);
+
+    // Custom date range with only endDate set must exclude undated events (ts === 0)
+    const endOnly = getUsageSummary({
+      dataDir,
+      range: 'custom',
+      source: 'all',
+      endDate: '2026-11-15',
+      brainRoots,
+    });
+    assert.equal(endOnly.summary.calls, 1);
+    assert.equal(endOnly.summary.totalTokens, 200);
   } finally {
     clearTranscriptCache();
     fs.rmSync(tmp, { recursive: true, force: true });

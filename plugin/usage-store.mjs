@@ -130,10 +130,18 @@ export function saveConfig(dataDir, updates = {}) {
   const next = normalizeConfig({ ...current, ...defined });
   if (dataDir) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify(next, null, 2), {
+    const cfgPath = path.join(dataDir, 'config.json');
+    const tmpPath = path.join(dataDir, `config.json.${process.pid}.${Date.now()}.tmp`);
+    fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), {
       encoding: 'utf8',
       mode: 0o600,
     });
+    fs.renameSync(tmpPath, cfgPath);
+    try {
+      fs.chmodSync(cfgPath, 0o600);
+    } catch {
+      // ignore on platforms without POSIX chmod
+    }
   }
   return next;
 }
@@ -147,9 +155,18 @@ export function clearTranscriptCache() {
 }
 
 function hasNumericTokenField(val) {
-  if (typeof val === 'number') return Number.isFinite(val);
-  if (typeof val === 'string' && val.trim() !== '') return Number.isFinite(Number(val));
+  if (typeof val === 'number') return Number.isFinite(val) && val >= 0;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0;
+  }
   return false;
+}
+
+function sanitizeTokenCount(val) {
+  if (val === null || val === undefined || typeof val === 'boolean' || val === '') return 0;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function parseTranscriptFile(logPath, source, convId) {
@@ -204,9 +221,9 @@ function parseTranscriptFile(logPath, source, convId) {
         plannerStepsMissingTokens += 1;
       }
 
-      const inputTokens = hasInput ? Number(step.input_tokens) : 0;
-      const cacheReadTokens = hasCache ? Number(step.cache_read_tokens) : 0;
-      const outputTokens = hasOutput ? Number(step.output_tokens) : 0;
+      const inputTokens = sanitizeTokenCount(step.input_tokens);
+      const cacheReadTokens = sanitizeTokenCount(step.cache_read_tokens);
+      const outputTokens = sanitizeTokenCount(step.output_tokens);
       const modelRaw = step.model || 'unknown';
       const toolNames = Array.isArray(step.tool_calls)
         ? step.tool_calls.map((t) => t?.name).filter(Boolean)
@@ -455,6 +472,7 @@ export function getUsageSummary({
       endMs = parseIsoDateLocal(normalizedEndDate, true);
     }
     filtered = sourceEvents.filter((e) => {
+      if ((startMs !== null || endMs !== null) && e.ts <= 0) return false;
       if (startMs !== null && e.ts < startMs) return false;
       if (endMs !== null && e.ts > endMs) return false;
       return true;
@@ -697,7 +715,11 @@ export async function getUsageSummaryAsync({
 }
 
 export function getConversationDetails(convKey, dataDir = null, { brainRoots = null } = {}) {
-  const [source, convId] = String(convKey || '').split(':');
+  const parts = String(convKey || '').split(':');
+  if (parts.length !== 2) {
+    return { error: 'Conversation not found', steps: [] };
+  }
+  const [source, convId] = parts;
   const roots = Array.isArray(brainRoots) ? brainRoots : getBrainRoots();
   const root = roots.find((r) => r.source === source);
   if (!root || !convId || convId === '.' || /[\\/]|\.\./.test(convId)) {
@@ -744,15 +766,18 @@ export function getConversationDetails(convKey, dataDir = null, { brainRoots = n
     } catch {
       continue;
     }
+    if (!step || typeof step !== 'object') {
+      continue;
+    }
 
     if (!title && !config.privacyMode && step.type === 'USER_INPUT' && step.content) {
       title = extractTitle(step.content);
     }
 
     if (step.type === 'PLANNER_RESPONSE') {
-      const inputTokens = Number(step.input_tokens) || 0;
-      const cacheReadTokens = Number(step.cache_read_tokens) || 0;
-      const outputTokens = Number(step.output_tokens) || 0;
+      const inputTokens = sanitizeTokenCount(step.input_tokens);
+      const cacheReadTokens = sanitizeTokenCount(step.cache_read_tokens);
+      const outputTokens = sanitizeTokenCount(step.output_tokens);
       steps.push({
         stepIndex: Number(step.step_index) || 0,
         createdAt: step.created_at || null,
