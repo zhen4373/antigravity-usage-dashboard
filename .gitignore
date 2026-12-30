@@ -9,3 +9,5 @@ dist/
 build/
 *.tgz
 *.jsonl
+live-quota-state.json
+hub_*.json
