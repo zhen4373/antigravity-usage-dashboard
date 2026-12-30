@@ -397,9 +397,11 @@ export function postLocalConnectRpc(endpoint, method, timeoutMs = PER_ENDPOINT_T
     }
 
     let settled = false;
+    let deadlineTimer = null;
     const finish = (value) => {
       if (!settled) {
         settled = true;
+        if (deadlineTimer) clearTimeout(deadlineTimer);
         resolve(value);
       }
     };
@@ -429,6 +431,12 @@ export function postLocalConnectRpc(endpoint, method, timeoutMs = PER_ENDPOINT_T
       });
       res.on('error', () => finish(null));
     });
+
+    deadlineTimer = setTimeout(() => {
+      req.destroy();
+      finish(null);
+    }, timeoutMs);
+    deadlineTimer.unref?.();
 
     req.on('timeout', () => {
       req.destroy();
@@ -505,14 +513,15 @@ export function getAntigravityCliCandidates({
   const list = [];
 
   if (home) {
-    list.push(path.join(home, '.gemini', 'bin', binName));
+    list.push(pathMod.join(home, '.gemini', 'bin', binName));
   }
   if (isWin && localAppData) {
-    list.push(path.join(localAppData, 'agy', 'bin', 'agy.exe'));
+    list.push(pathMod.join(localAppData, 'agy', 'bin', 'agy.exe'));
   }
-  for (const dir of envPath.split(isWin ? ';' : ':')) {
+  for (const rawDir of envPath.split(isWin ? ';' : ':')) {
+    const dir = rawDir.trim().replace(/^"+|"+$/g, '');
     if (!dir || !pathMod.isAbsolute(dir)) continue;
-    list.push(path.join(dir, binName));
+    list.push(pathMod.join(dir, binName));
   }
   return Array.from(new Set(list));
 }
@@ -536,19 +545,20 @@ export function isAntigravityInstalled({
   cliPath = null,
 } = {}) {
   if (cliPath) return true;
+  const pathMod = platform === 'win32' ? path.win32 : path.posix;
   if (home) {
-    if (dirExists(path.join(home, '.gemini', 'antigravity'))
-      || dirExists(path.join(home, '.gemini', 'antigravity-cli'))) {
+    if (dirExists(pathMod.join(home, '.gemini', 'antigravity'))
+      || dirExists(pathMod.join(home, '.gemini', 'antigravity-cli'))) {
       return true;
     }
-    if (platform === 'darwin' && dirExists(path.join(home, 'Applications', 'Antigravity.app'))) {
+    if (platform === 'darwin' && dirExists(pathMod.join(home, 'Applications', 'Antigravity.app'))) {
       return true;
     }
   }
   if (platform === 'darwin' && dirExists('/Applications/Antigravity.app')) return true;
   if (platform === 'win32' && localAppData) {
-    if (dirExists(path.join(localAppData, 'Programs', 'Antigravity'))
-      || dirExists(path.join(localAppData, 'Antigravity'))) {
+    if (dirExists(pathMod.join(localAppData, 'Programs', 'Antigravity'))
+      || dirExists(pathMod.join(localAppData, 'Antigravity'))) {
       return true;
     }
   }
@@ -788,10 +798,18 @@ function saveState(dataDir, state) {
   if (!dataDir) return;
   try {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(dataDir, 'live-quota-state.json'), JSON.stringify(state, null, 2), {
+    const statePath = path.join(dataDir, 'live-quota-state.json');
+    const tmpPath = path.join(dataDir, `live-quota-state.json.${process.pid}.${Date.now()}.tmp`);
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), {
       encoding: 'utf8',
       mode: 0o600,
     });
+    fs.renameSync(tmpPath, statePath);
+    try {
+      fs.chmodSync(statePath, 0o600);
+    } catch {
+      // ignore on platforms without POSIX chmod
+    }
   } catch {
     // ignore disk errors
   }
@@ -823,6 +841,8 @@ function buildRetainedOrEmpty(state, { status, error, now, cliBackoffUntil }) {
   };
 }
 
+const inFlightQuotaChecks = new Map();
+
 /**
  * Orchestrates live Antigravity quota retrieval with PhoneBox-style discovery, caching, and backoff.
  */
@@ -851,6 +871,13 @@ export async function getLiveAntigravityQuota({
     : 'daemon-first';
   const refreshMs = Math.max(15, Number(config.liveQuotaRefreshSec) || DEFAULT_REFRESH_SEC) * 1000;
 
+  const dedupKey = `${dataDir || '__default__'}:${strategy}:${force ? '1' : '0'}`;
+  const existing = inFlightQuotaChecks.get(dedupKey);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = (async () => {
   const state = deps.readState ? deps.readState() : loadState(dataDir);
   const persist = (next) => {
     if (deps.writeState) deps.writeState(next);
@@ -866,7 +893,13 @@ export async function getLiveAntigravityQuota({
       state.needsSignIn = false;
     }
   } else {
-    if (state.lastGood && state.lastGood.fetchedAt && now - state.lastGood.fetchedAt < refreshMs) {
+    if (
+      state.lastGood &&
+      state.lastGood.fetchedAt &&
+      Array.isArray(state.lastGood.limits) &&
+      state.lastGood.limits.length > 0 &&
+      now - state.lastGood.fetchedAt < refreshMs
+    ) {
       return {
         status: 'cached',
         source: state.lastGood.source,
@@ -1022,4 +1055,14 @@ export async function getLiveAntigravityQuota({
     now,
     cliBackoffUntil,
   });
+  })();
+
+  inFlightQuotaChecks.set(dedupKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (inFlightQuotaChecks.get(dedupKey) === promise) {
+      inFlightQuotaChecks.delete(dedupKey);
+    }
+  }
 }

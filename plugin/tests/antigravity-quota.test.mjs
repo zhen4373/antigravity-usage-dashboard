@@ -400,3 +400,83 @@ test('getAntigravityCliCandidates ignores relative PATH entries and prioritizes 
   assert.equal(candidates.some((p) => p.startsWith('relative')), false);
   assert.ok(candidates.includes('/usr/local/bin/agy'));
 });
+
+test('getAntigravityCliCandidates strips Windows PATH quotes and uses win32 separators', () => {
+  const candidates = getAntigravityCliCandidates({
+    platform: 'win32',
+    home: 'C:\\Users\\tester',
+    localAppData: 'C:\\Users\\tester\\AppData\\Local',
+    envPath: '"C:\\Program Files\\agy\\bin";C:\\Tools;relative\\dir',
+  });
+  assert.equal(candidates[0], 'C:\\Users\\tester\\.gemini\\bin\\agy.exe');
+  assert.ok(candidates.includes('C:\\Users\\tester\\AppData\\Local\\agy\\bin\\agy.exe'));
+  assert.ok(candidates.includes('C:\\Program Files\\agy\\bin\\agy.exe'));
+  assert.ok(candidates.includes('C:\\Tools\\agy.exe'));
+  assert.equal(candidates.some((p) => p.includes('"') || p.startsWith('relative')), false);
+});
+
+test('getLiveAntigravityQuota does not serve empty cached limits and deduplicates concurrent probes', async () => {
+  const now = 2_000_000;
+  let probeCalls = 0;
+
+  // 1. Fresh cache with empty limits must NOT return { status: 'cached', limits: [] }
+  const emptyCachedRes = await getLiveAntigravityQuota({
+    dataDir: '/tmp/ag-empty-cache-test',
+    config: { enableLiveQuota: true, liveQuotaStrategy: 'daemon-only', liveQuotaRefreshSec: 60 },
+    deps: {
+      clock: () => now,
+      readState: () => ({ lastGood: { source: 'local-daemon', fetchedAt: now - 5_000, limits: [] } }),
+      writeState: () => {},
+      findEndpoints: () => [{ scheme: 'http', host: '127.0.0.1', port: 9999, csrfToken: 'tok' }],
+      readEndpoints: async () => {
+        probeCalls += 1;
+        return {
+          source: 'local-daemon',
+          planName: 'Pro',
+          limits: [{ id: 'g-5h', group: 'Gemini', label: '5-hour (Gemini)', windowType: '5h', remainingPct: 90, usedPct: 10, resetAt: null }],
+        };
+      },
+      findCli: () => null,
+      isInstalled: () => true,
+    },
+  });
+  assert.equal(probeCalls, 1);
+  assert.equal(emptyCachedRes.status, 'ok');
+  assert.equal(emptyCachedRes.limits.length, 1);
+
+  // 2. Two concurrent calls for the same dataDir share one in-flight probe
+  let concurrentProbes = 0;
+  const makeDeps = () => ({
+    clock: () => now,
+    readState: () => ({}),
+    writeState: () => {},
+    findEndpoints: () => [{ scheme: 'http', host: '127.0.0.1', port: 9999, csrfToken: 'tok' }],
+    readEndpoints: async () => {
+      concurrentProbes += 1;
+      await new Promise((r) => setTimeout(r, 40));
+      return {
+        source: 'local-daemon',
+        planName: 'Pro',
+        limits: [{ id: 'g-5h', group: 'Gemini', label: '5-hour (Gemini)', windowType: '5h', remainingPct: 77, usedPct: 23, resetAt: null }],
+      };
+    },
+    findCli: () => null,
+    isInstalled: () => true,
+  });
+
+  const [r1, r2] = await Promise.all([
+    getLiveAntigravityQuota({
+      dataDir: '/tmp/ag-dedup-test',
+      config: { enableLiveQuota: true, liveQuotaStrategy: 'daemon-only', liveQuotaRefreshSec: 60 },
+      deps: makeDeps(),
+    }),
+    getLiveAntigravityQuota({
+      dataDir: '/tmp/ag-dedup-test',
+      config: { enableLiveQuota: true, liveQuotaStrategy: 'daemon-only', liveQuotaRefreshSec: 60 },
+      deps: makeDeps(),
+    }),
+  ]);
+  assert.equal(concurrentProbes, 1);
+  assert.equal(r1.limits[0].remainingPct, 77);
+  assert.equal(r2.limits[0].remainingPct, 77);
+});
