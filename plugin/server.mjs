@@ -68,6 +68,7 @@ export function createUsageDashboardServer({
   dataDir = parseDataDir(),
   brainRoots = null,
   liveQuotaLoader = null,
+  openLiveQuotaTimeoutMs = 1500,
 } = {}) {
   const server = new McpServer(
     {
@@ -87,6 +88,25 @@ export function createUsageDashboardServer({
       return liveQuotaLoader({ dataDir, config, forceLiveRefresh });
     }
     return getLiveQuotaOnly({ dataDir, config, forceLiveRefresh });
+  }
+
+  async function resolveLiveQuotaWithTimeout(config, forceLiveRefresh, timeoutMs) {
+    const quotaPromise = Promise.resolve()
+      .then(() => resolveLiveQuota(config, forceLiveRefresh))
+      .catch(() => null);
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      return null;
+    }
+    let timer = null;
+    const timeoutPromise = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+      timer.unref?.();
+    });
+    try {
+      return await Promise.race([quotaPromise, timeoutPromise]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function buildUsagePayload({
@@ -172,13 +192,20 @@ export function createUsageDashboardServer({
     async (args = {}) => {
       const range = args?.range || '24h';
       const source = args?.source || 'all';
-      const data = await buildUsagePayload({
+      const summary = getUsageSummary({
+        dataDir,
         range,
         source,
         startDate: args?.startDate || null,
         endDate: args?.endDate || null,
-        includeLiveQuota: true,
+        brainRoots,
       });
+      const liveQuota = await resolveLiveQuotaWithTimeout(
+        summary.config,
+        false,
+        openLiveQuotaTimeoutMs
+      );
+      const data = liveQuota ? { ...summary, liveQuota } : summary;
       const s = data.summary;
       const lines = [
         `Scanned local transcripts (range: ${range}, source: ${source})`,

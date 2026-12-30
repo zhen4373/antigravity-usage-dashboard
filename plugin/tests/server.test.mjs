@@ -18,7 +18,7 @@ function writeTranscript(brainDir, convId, lines) {
   );
 }
 
-async function createTestHarness(liveQuotaLoader = null) {
+async function createTestHarness(liveQuotaLoader = null, serverOptions = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-server-test-'));
   const dataDir = path.join(tmp, '.data');
   const brainDir = path.join(tmp, 'brain');
@@ -57,6 +57,7 @@ async function createTestHarness(liveQuotaLoader = null) {
     dataDir,
     brainRoots: [{ source: 'app', dir: brainDir }],
     liveQuotaLoader: loader,
+    ...serverOptions,
   });
 
   const client = new Client({ name: 'test-client', version: '1.0.0' });
@@ -194,6 +195,33 @@ test('open_usage_dashboard, get_conversation_details, and Zod v4 validation work
       validationRejected = true;
     }
     assert.equal(validationRejected, true, 'Invalid startDate should be rejected by Zod schema');
+  } finally {
+    await h.close();
+  }
+});
+
+test('open_usage_dashboard does not block past openLiveQuotaTimeoutMs when live quota is slow', async () => {
+  let rejectLate = null;
+  const h = await createTestHarness(
+    async () => new Promise((_resolve, reject) => {
+      rejectLate = reject;
+      setTimeout(() => reject(new Error('late failure')), 300).unref?.();
+    }),
+    { openLiveQuotaTimeoutMs: 50 }
+  );
+  try {
+    const start = Date.now();
+    const openRes = await h.client.callTool({
+      name: 'open_usage_dashboard',
+      arguments: { range: '24h', source: 'all' },
+    });
+    const elapsed = Date.now() - start;
+
+    assert.ok(elapsed < 250, `Expected open_usage_dashboard to return quickly, took ${elapsed}ms`);
+    assert.match(openRes.content[0].text, /5\.4K/);
+    assert.equal(openRes.structuredContent.liveQuota, undefined);
+    // Ensure late rejection does not crash process
+    if (rejectLate) await new Promise((r) => setTimeout(r, 320));
   } finally {
     await h.close();
   }
