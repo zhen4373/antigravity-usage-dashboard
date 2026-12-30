@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -796,10 +797,10 @@ function loadState(dataDir) {
 
 function saveState(dataDir, state) {
   if (!dataDir) return;
+  const statePath = path.join(dataDir, 'live-quota-state.json');
+  const tmpPath = path.join(dataDir, `live-quota-state.json.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`);
   try {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    const statePath = path.join(dataDir, 'live-quota-state.json');
-    const tmpPath = path.join(dataDir, `live-quota-state.json.${process.pid}.${Date.now()}.tmp`);
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), {
       encoding: 'utf8',
       mode: 0o600,
@@ -811,7 +812,11 @@ function saveState(dataDir, state) {
       // ignore on platforms without POSIX chmod
     }
   } catch {
-    // ignore disk errors
+    try {
+      if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // ignore cleanup errors
+    }
   }
 }
 
@@ -871,7 +876,9 @@ export async function getLiveAntigravityQuota({
     : 'daemon-first';
   const refreshMs = Math.max(15, Number(config.liveQuotaRefreshSec) || DEFAULT_REFRESH_SEC) * 1000;
 
-  const dedupKey = `${dataDir || '__default__'}:${strategy}:${force ? '1' : '0'}`;
+  const resolvedDataDir = dataDir ? path.resolve(dataDir) : '__default__';
+  const normDataDir = process.platform === 'win32' ? resolvedDataDir.toLowerCase() : resolvedDataDir;
+  const dedupKey = `${normDataDir}:${strategy}:${refreshMs}:${force ? '1' : '0'}`;
   const existing = inFlightQuotaChecks.get(dedupKey);
   if (existing) {
     return existing;

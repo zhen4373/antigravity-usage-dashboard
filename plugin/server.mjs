@@ -91,12 +91,12 @@ export function createUsageDashboardServer({
   }
 
   async function resolveLiveQuotaWithTimeout(config, forceLiveRefresh, timeoutMs) {
-    const quotaPromise = Promise.resolve()
-      .then(() => resolveLiveQuota(config, forceLiveRefresh))
-      .catch(() => null);
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       return null;
     }
+    const quotaPromise = Promise.resolve()
+      .then(() => resolveLiveQuota(config, forceLiveRefresh))
+      .catch(() => null);
     let timer = null;
     const timeoutPromise = new Promise((resolve) => {
       timer = setTimeout(() => resolve(null), timeoutMs);

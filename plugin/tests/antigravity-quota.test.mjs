@@ -479,4 +479,37 @@ test('getLiveAntigravityQuota does not serve empty cached limits and deduplicate
   assert.equal(concurrentProbes, 1);
   assert.equal(r1.limits[0].remainingPct, 77);
   assert.equal(r2.limits[0].remainingPct, 77);
+
+  // 3. Equivalent unnormalized dataDir paths still deduplicate
+  let normProbes = 0;
+  const makeNormDeps = () => ({
+    clock: () => now,
+    readState: () => ({}),
+    writeState: () => {},
+    findEndpoints: () => [{ scheme: 'http', host: '127.0.0.1', port: 9999, csrfToken: 'tok' }],
+    readEndpoints: async () => {
+      normProbes += 1;
+      await new Promise((r) => setTimeout(r, 30));
+      return {
+        source: 'local-daemon',
+        planName: 'Pro',
+        limits: [{ id: 'g-5h', group: 'Gemini', label: '5-hour (Gemini)', windowType: '5h', remainingPct: 66, usedPct: 34, resetAt: null }],
+      };
+    },
+    findCli: () => null,
+    isInstalled: () => true,
+  });
+  await Promise.all([
+    getLiveAntigravityQuota({
+      dataDir: path.join(os.tmpdir(), 'ag-norm-dedup', '.', 'data'),
+      config: { enableLiveQuota: true, liveQuotaStrategy: 'daemon-only', liveQuotaRefreshSec: 60 },
+      deps: makeNormDeps(),
+    }),
+    getLiveAntigravityQuota({
+      dataDir: path.join(os.tmpdir(), 'ag-norm-dedup', 'data'),
+      config: { enableLiveQuota: true, liveQuotaStrategy: 'daemon-only', liveQuotaRefreshSec: 60 },
+      deps: makeNormDeps(),
+    }),
+  ]);
+  assert.equal(normProbes, 1);
 });

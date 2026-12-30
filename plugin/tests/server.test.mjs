@@ -226,3 +226,24 @@ test('open_usage_dashboard does not block past openLiveQuotaTimeoutMs when live 
     await h.close();
   }
 });
+
+test('open_usage_dashboard skips calling liveQuotaLoader when openLiveQuotaTimeoutMs is 0', async () => {
+  let loaderCalls = 0;
+  const h = await createTestHarness(
+    async () => {
+      loaderCalls += 1;
+      return { status: 'ok', source: 'local-daemon', limits: [] };
+    },
+    { openLiveQuotaTimeoutMs: 0 }
+  );
+  try {
+    const openRes = await h.client.callTool({
+      name: 'open_usage_dashboard',
+      arguments: { range: '24h', source: 'all' },
+    });
+    assert.equal(loaderCalls, 0);
+    assert.equal(openRes.structuredContent.liveQuota, undefined);
+  } finally {
+    await h.close();
+  }
+});

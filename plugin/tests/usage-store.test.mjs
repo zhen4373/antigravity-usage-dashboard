@@ -328,3 +328,35 @@ test('negative/non-finite token values are sanitized to 0 and custom date range 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('oversized transcripts are counted in diagnostics and return descriptive error in details', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-oversized-test-'));
+  const dataDir = path.join(tmp, '.data');
+  const brainDir = path.join(tmp, 'brain');
+  try {
+    writeTranscript(brainDir, 'conv-big', [
+      { type: 'USER_INPUT', created_at: '2026-11-10T10:00:00.000Z', content: 'A'.repeat(200) },
+    ]);
+    const brainRoots = [{ source: 'app', dir: brainDir }];
+
+    const summary = getUsageSummary({
+      dataDir,
+      range: 'all',
+      source: 'all',
+      brainRoots,
+      maxTranscriptBytes: 50,
+    });
+    assert.equal(summary.diagnostics.oversizedFiles, 1);
+    assert.equal(summary.conversations.length, 0);
+
+    const details = getConversationDetails('app:conv-big', dataDir, {
+      brainRoots,
+      maxTranscriptBytes: 50,
+    });
+    assert.equal(details.error, 'Transcript exceeds 50 MiB limit');
+    assert.deepEqual(details.steps, []);
+  } finally {
+    clearTranscriptCache();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

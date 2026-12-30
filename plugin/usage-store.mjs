@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { getLiveAntigravityQuota, DEFAULT_REFRESH_SEC } from './antigravity-quota.mjs';
@@ -131,16 +132,25 @@ export function saveConfig(dataDir, updates = {}) {
   if (dataDir) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     const cfgPath = path.join(dataDir, 'config.json');
-    const tmpPath = path.join(dataDir, `config.json.${process.pid}.${Date.now()}.tmp`);
-    fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), {
-      encoding: 'utf8',
-      mode: 0o600,
-    });
-    fs.renameSync(tmpPath, cfgPath);
+    const tmpPath = path.join(dataDir, `config.json.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`);
     try {
-      fs.chmodSync(cfgPath, 0o600);
-    } catch {
-      // ignore on platforms without POSIX chmod
+      fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      fs.renameSync(tmpPath, cfgPath);
+      try {
+        fs.chmodSync(cfgPath, 0o600);
+      } catch {
+        // ignore on platforms without POSIX chmod
+      }
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+      } catch {
+        // ignore cleanup errors
+      }
+      throw err;
     }
   }
   return next;
@@ -270,12 +280,13 @@ function parseTranscriptFile(logPath, source, convId) {
   };
 }
 
-function scanTranscripts(sourceFilter = 'all', brainRoots = null) {
+function scanTranscripts(sourceFilter = 'all', brainRoots = null, maxTranscriptBytes = MAX_TRANSCRIPT_BYTES) {
   const baseRoots = Array.isArray(brainRoots) ? brainRoots : getBrainRoots();
   const roots = baseRoots.filter((r) => sourceFilter === 'all' || r.source === sourceFilter);
   const events = [];
   const conversations = new Map();
   const fileStats = [];
+  const oversizedBySource = new Map();
   const seenPaths = new Set();
   const scannedRootPrefixes = [];
 
@@ -301,7 +312,11 @@ function scanTranscripts(sourceFilter = 'all', brainRoots = null) {
         realLogPath = fs.realpathSync(logPath);
         if (!realLogPath.startsWith(`${rootReal}${path.sep}`)) continue;
         st = fs.statSync(realLogPath);
-        if (!st.isFile() || st.size > MAX_TRANSCRIPT_BYTES) continue;
+        if (!st.isFile()) continue;
+        if (st.size > maxTranscriptBytes) {
+          oversizedBySource.set(root.source, (oversizedBySource.get(root.source) || 0) + 1);
+          continue;
+        }
       } catch {
         continue;
       }
@@ -350,7 +365,7 @@ function scanTranscripts(sourceFilter = 'all', brainRoots = null) {
     }
   }
 
-  return { events, conversations, fileStats };
+  return { events, conversations, fileStats, oversizedBySource };
 }
 
 function computeQuotaWindow(events, now, windowMs, limit, includeCache) {
@@ -405,13 +420,19 @@ function parseIsoDateLocal(dateStr, isEnd = false) {
   return dt.getTime();
 }
 
-function buildDiagnostics(fileStats, source) {
+function buildDiagnostics(fileStats, source, oversizedBySource = new Map()) {
   const scoped = source === 'all' ? fileStats : fileStats.filter((s) => s.source === source);
   let transcriptFiles = scoped.length;
   let plannerSteps = 0;
   let plannerStepsMissingTokens = 0;
   let unrecognizedFiles = 0;
   let malformedLines = 0;
+  let oversizedFiles = 0;
+  if (source === 'all') {
+    for (const c of oversizedBySource.values()) oversizedFiles += c;
+  } else {
+    oversizedFiles = oversizedBySource.get(source) || 0;
+  }
 
   for (const s of scoped) {
     plannerSteps += s.plannerSteps;
@@ -433,6 +454,7 @@ function buildDiagnostics(fileStats, source) {
     plannerStepsMissingTokens,
     unrecognizedFiles,
     malformedLines,
+    oversizedFiles,
     formatWarningCode,
   };
 }
@@ -444,11 +466,12 @@ export function getUsageSummary({
   startDate = null,
   endDate = null,
   brainRoots = null,
+  maxTranscriptBytes = MAX_TRANSCRIPT_BYTES,
 } = {}) {
   const now = Date.now();
   const config = loadConfig(dataDir);
   // Always scan all local sources so Rolling 5h/7d account quota estimation reflects total account usage
-  const { events: allEvents, conversations, fileStats } = scanTranscripts('all', brainRoots);
+  const { events: allEvents, conversations, fileStats, oversizedBySource } = scanTranscripts('all', brainRoots, maxTranscriptBytes);
 
   const window5h = computeQuotaWindow(allEvents, now, RANGE_MS['5h'], config.rolling5hLimit, config.includeCacheInQuota);
   const window7d = computeQuotaWindow(allEvents, now, RANGE_MS['7d'], config.rolling7dLimit, config.includeCacheInQuota);
@@ -483,7 +506,7 @@ export function getUsageSummary({
     filtered = sourceEvents.filter((e) => e.ts >= cutoff);
   }
 
-  const diagnostics = buildDiagnostics(fileStats, source);
+  const diagnostics = buildDiagnostics(fileStats, source, oversizedBySource);
 
   let totalInput = 0;
   let totalCacheRead = 0;
@@ -698,8 +721,9 @@ export async function getUsageSummaryAsync({
   forceLiveRefresh = false,
   includeLiveQuota = true,
   brainRoots = null,
+  maxTranscriptBytes = MAX_TRANSCRIPT_BYTES,
 } = {}) {
-  const summary = getUsageSummary({ dataDir, range, source, startDate, endDate, brainRoots });
+  const summary = getUsageSummary({ dataDir, range, source, startDate, endDate, brainRoots, maxTranscriptBytes });
   if (!includeLiveQuota) {
     return summary;
   }
@@ -714,7 +738,7 @@ export async function getUsageSummaryAsync({
   };
 }
 
-export function getConversationDetails(convKey, dataDir = null, { brainRoots = null } = {}) {
+export function getConversationDetails(convKey, dataDir = null, { brainRoots = null, maxTranscriptBytes = MAX_TRANSCRIPT_BYTES } = {}) {
   const parts = String(convKey || '').split(':');
   if (parts.length !== 2) {
     return { error: 'Conversation not found', steps: [] };
@@ -745,8 +769,11 @@ export function getConversationDetails(convKey, dataDir = null, { brainRoots = n
       return { error: 'Conversation not found', steps: [] };
     }
     const st = fs.statSync(realLogPath);
-    if (!st.isFile() || st.size > MAX_TRANSCRIPT_BYTES) {
+    if (!st.isFile()) {
       return { error: 'Transcript not found', steps: [] };
+    }
+    if (st.size > maxTranscriptBytes) {
+      return { error: 'Transcript exceeds 50 MiB limit', steps: [] };
     }
     raw = fs.readFileSync(realLogPath, 'utf8');
   } catch {
