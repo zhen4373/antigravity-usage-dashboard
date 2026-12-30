@@ -6,6 +6,8 @@ import {
   filterAndSortConversations,
   paginateItems,
   parseSettingsFormValues,
+  formatLimitMillions,
+  extractToolResultPayload,
   escapeCsvCell,
   serializeConversationsCsv,
   serializeUsageExportJson,
@@ -136,4 +138,39 @@ test('escapeHtml, fmtTokens, and getDefaultCustomDateRange format values safely'
   const range = getDefaultCustomDateRange(new Date(2026, 11, 10, 12, 0, 0));
   assert.equal(range.startDate, '2026-12-04');
   assert.equal(range.endDate, '2026-12-10');
+});
+
+test('parseSettingsFormValues validates after rounding, formatLimitMillions preserves decimals, and extractToolResultPayload catches isError', () => {
+  const fallback = {
+    rolling5hLimit: 400_000,
+    rolling7dLimit: 100_000_000,
+    warningThreshold: 35,
+    dangerThreshold: 15,
+  };
+
+  const roundedCollision = parseSettingsFormValues({
+    limit5h: '0.4',
+    limit7d: '100',
+    warningThreshold: '15.4',
+    dangerThreshold: '14.6',
+  }, fallback);
+  assert.equal(roundedCollision.ok, false);
+  assert.equal(roundedCollision.errorCode, 'danger_gte_warning');
+
+  assert.equal(formatLimitMillions(400_000), '0.4');
+  assert.equal(formatLimitMillions(20_000_000), '20');
+  assert.equal(formatLimitMillions(1_250_000), '1.25');
+
+  assert.deepEqual(
+    extractToolResultPayload({ structuredContent: { summary: { totalTokens: 1 } } }, 'Fallback'),
+    { ok: true, data: { summary: { totalTokens: 1 } } }
+  );
+  assert.deepEqual(
+    extractToolResultPayload({ isError: true, content: [{ type: 'text', text: 'Validation error' }] }, 'Fallback'),
+    { ok: false, error: 'Validation error' }
+  );
+  assert.deepEqual(
+    extractToolResultPayload({}, 'Fallback'),
+    { ok: false, error: 'Fallback' }
+  );
 });

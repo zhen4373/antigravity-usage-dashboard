@@ -63,9 +63,29 @@ function parseOptionalNumber(raw, fallback) {
   return Number.isFinite(n) ? n : NaN;
 }
 
+export function formatLimitMillions(tokens, fallback = '20') {
+  const n = Number(tokens);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  const millions = Number((n / 1_000_000).toFixed(2));
+  return String(millions > 0 ? millions : 0.1);
+}
+
+export function extractToolResultPayload(res, fallbackMsg = 'Request failed') {
+  if (res?.isError) {
+    const msg = Array.isArray(res.content)
+      ? res.content.find((c) => c?.type === 'text' && typeof c.text === 'string' && c.text.trim())?.text
+      : null;
+    return { ok: false, error: msg ? msg.trim() : fallbackMsg };
+  }
+  if (!res?.structuredContent) {
+    return { ok: false, error: fallbackMsg };
+  }
+  return { ok: true, data: res.structuredContent };
+}
+
 export function parseSettingsFormValues(raw = {}, fallbackConfig = {}) {
-  const fallback5hM = Math.round((Number(fallbackConfig.rolling5hLimit) || 20_000_000) / 1_000_000);
-  const fallback7dM = Math.round((Number(fallbackConfig.rolling7dLimit) || 100_000_000) / 1_000_000);
+  const fallback5hM = Number(formatLimitMillions(fallbackConfig.rolling5hLimit, '20'));
+  const fallback7dM = Number(formatLimitMillions(fallbackConfig.rolling7dLimit, '100'));
   const fallbackWarn = Number.isFinite(Number(fallbackConfig.warningThreshold))
     ? Number(fallbackConfig.warningThreshold)
     : 35;
@@ -75,13 +95,18 @@ export function parseSettingsFormValues(raw = {}, fallbackConfig = {}) {
 
   const h5 = parseOptionalNumber(raw.limit5h, fallback5hM);
   const d7 = parseOptionalNumber(raw.limit7d, fallback7dM);
-  const warn = parseOptionalNumber(raw.warningThreshold, fallbackWarn);
-  const danger = parseOptionalNumber(raw.dangerThreshold, fallbackDanger);
+  const warnRaw = parseOptionalNumber(raw.warningThreshold, fallbackWarn);
+  const dangerRaw = parseOptionalNumber(raw.dangerThreshold, fallbackDanger);
 
   if (!Number.isFinite(h5) || h5 <= 0 || !Number.isFinite(d7) || d7 <= 0) {
     return { ok: false, errorCode: 'invalid_limits' };
   }
-  if (!Number.isFinite(warn) || warn < 1 || warn > 99 || !Number.isFinite(danger) || danger < 0 || danger > 98) {
+  if (!Number.isFinite(warnRaw) || !Number.isFinite(dangerRaw)) {
+    return { ok: false, errorCode: 'invalid_thresholds' };
+  }
+  const warn = Math.round(warnRaw);
+  const danger = Math.round(dangerRaw);
+  if (warn < 1 || warn > 99 || danger < 0 || danger > 98) {
     return { ok: false, errorCode: 'invalid_thresholds' };
   }
   if (danger >= warn) {
@@ -93,8 +118,8 @@ export function parseSettingsFormValues(raw = {}, fallbackConfig = {}) {
     values: {
       rolling5hLimit: Math.round(h5 * 1_000_000),
       rolling7dLimit: Math.round(d7 * 1_000_000),
-      warningThreshold: Math.round(warn),
-      dangerThreshold: Math.round(danger),
+      warningThreshold: warn,
+      dangerThreshold: danger,
       viewMode: raw.viewMode === 'list' ? 'list' : 'card',
       language: ['zh-TW', 'en', 'zh-CN'].includes(raw.language) ? raw.language : (fallbackConfig.language || 'en'),
       enableLiveQuota: raw.enableLiveQuota !== false && raw.enableLiveQuota !== 'false',

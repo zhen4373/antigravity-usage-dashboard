@@ -9,6 +9,8 @@ import {
   filterAndSortConversations,
   paginateItems,
   parseSettingsFormValues,
+  formatLimitMillions,
+  extractToolResultPayload,
   serializeConversationsCsv,
   serializeUsageExportJson,
   getDefaultCustomDateRange,
@@ -76,10 +78,15 @@ const I18N = {
     noTools: '尚無工具呼叫紀錄',
     convTable: '對話用量明細表',
     searchPlaceholder: '搜尋對話標題或模型... (按 / 聚焦)',
+    searchLabel: '搜尋對話標題或模型',
+    closeLabel: '關閉視窗',
     exportCsv: '匯出 CSV',
     exportJson: '匯出 JSON',
     exportedMsg: '已匯出資料',
     copiedFallbackMsg: '已複製匯出資料至剪貼簿',
+    exportFailedMsg: '匯出失敗，請手動複製或重試',
+    connectFailedMsg: '無法連線至 MCP 伺服器',
+    toolErrorFallback: '讀取用量資料時發生錯誤',
     colConv: '對話',
     colLastActive: '最後活動',
     colCalls: '呼叫',
@@ -199,10 +206,15 @@ const I18N = {
     noTools: 'No tool calls recorded',
     convTable: 'Conversations',
     searchPlaceholder: 'Search title or model... (press /)',
+    searchLabel: 'Search conversation title or model',
+    closeLabel: 'Close modal',
     exportCsv: 'Export CSV',
     exportJson: 'Export JSON',
     exportedMsg: 'Export downloaded',
     copiedFallbackMsg: 'Export copied to clipboard',
+    exportFailedMsg: 'Export failed (download and clipboard unavailable)',
+    connectFailedMsg: 'Failed to connect to MCP server',
+    toolErrorFallback: 'Failed to load usage data',
     colConv: 'Conversation',
     colLastActive: 'Last Active',
     colCalls: 'Calls',
@@ -322,10 +334,15 @@ const I18N = {
     noTools: '暂无工具调用记录',
     convTable: '对话用量明细表',
     searchPlaceholder: '搜索对话标题或模型... (按 / 聚焦)',
+    searchLabel: '搜索对话标题或模型',
+    closeLabel: '关闭弹窗',
     exportCsv: '导出 CSV',
     exportJson: '导出 JSON',
     exportedMsg: '已导出数据',
     copiedFallbackMsg: '已复制导出数据到剪贴板',
+    exportFailedMsg: '导出失败，请重试',
+    connectFailedMsg: '无法连接至 MCP 服务器',
+    toolErrorFallback: '读取用量数据时发生错误',
     colConv: '对话',
     colLastActive: '最后活动',
     colCalls: '调用',
@@ -397,6 +414,9 @@ const state = {
   source: 'all',
   startDate: defaultDates.startDate,
   endDate: defaultDates.endDate,
+  draftStartDate: defaultDates.startDate,
+  draftEndDate: defaultDates.endDate,
+  customDatesDirty: false,
   autoRefresh: true,
   showCacheInChart: true,
   searchQuery: '',
@@ -407,8 +427,12 @@ const state = {
   usageInFlight: 0,
   usageSeq: 0,
   liveSeq: 0,
+  detailSeq: 0,
   timerId: null,
   isComposing: false,
+  isChartHovered: false,
+  connected: false,
+  connecting: false,
   shellMounted: false,
   lastModalTrigger: null,
   toastTimer: null,
@@ -585,11 +609,11 @@ function ensureShell() {
             <div class="form-row">
               <div class="form-group">
                 <label for="limit5hInput" id="lbl5hLimit"></label>
-                <input type="number" step="1" min="1" class="form-input" id="limit5hInput" />
+                <input type="number" step="any" min="0.1" class="form-input" id="limit5hInput" />
               </div>
               <div class="form-group">
                 <label for="limit7dInput" id="lbl7dLimit"></label>
-                <input type="number" step="1" min="1" class="form-input" id="limit7dInput" />
+                <input type="number" step="any" min="0.1" class="form-input" id="limit7dInput" />
               </div>
             </div>
             <div class="form-row">
@@ -703,12 +727,35 @@ function bindPersistentEvents() {
     if (e.target === detailModal) closeOpenModals();
   });
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts & modal focus trap
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && isAnyModalOpen()) {
       e.preventDefault();
       closeOpenModals();
       return;
+    }
+
+    if (e.key === 'Tab' && isAnyModalOpen()) {
+      const openModal = document.querySelector('.modal-backdrop.open .modal');
+      if (openModal) {
+        const focusables = Array.from(
+          openModal.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && (document.activeElement === first || !openModal.contains(document.activeElement))) {
+            e.preventDefault();
+            last.focus();
+            return;
+          }
+          if (!e.shiftKey && (document.activeElement === last || !openModal.contains(document.activeElement))) {
+            e.preventDefault();
+            first.focus();
+            return;
+          }
+        }
+      }
     }
 
     const activeTag = document.activeElement?.tagName?.toLowerCase();
@@ -759,7 +806,13 @@ function syncStaticModalLabels() {
   setText('saveLimitBtn', t('save'));
 
   const searchInput = document.getElementById('convSearchInput');
-  if (searchInput) searchInput.placeholder = t('searchPlaceholder');
+  if (searchInput) {
+    searchInput.placeholder = t('searchPlaceholder');
+    searchInput.setAttribute('aria-label', t('searchLabel'));
+  }
+  const closeLabel = t('closeLabel');
+  document.getElementById('closeLimitModalBtn')?.setAttribute('aria-label', closeLabel);
+  document.getElementById('closeDetailModalBtn')?.setAttribute('aria-label', closeLabel);
   setText('exportCsvBtn', t('exportCsv'));
   setText('exportJsonBtn', t('exportJson'));
   setText('kbdHintText', t('kbdHint'));
@@ -773,8 +826,8 @@ function openSettingsModal(triggerEl) {
     const el = document.getElementById(id);
     if (el) el.value = String(val);
   };
-  setVal('limit5hInput', Math.round(cfg.rolling5hLimit / 1_000_000));
-  setVal('limit7dInput', Math.round(cfg.rolling7dLimit / 1_000_000));
+  setVal('limit5hInput', formatLimitMillions(cfg.rolling5hLimit, '20'));
+  setVal('limit7dInput', formatLimitMillions(cfg.rolling7dLimit, '100'));
   setVal('warnPctInput', cfg.warningThreshold);
   setVal('dangerPctInput', cfg.dangerThreshold);
   setVal('viewModeSelect', cfg.viewMode || 'card');
@@ -828,8 +881,20 @@ async function handleSaveSettings() {
 
   const prevLiveEnabled = state.data.config.enableLiveQuota;
   const prevStrategy = state.data.config.liveQuotaStrategy;
+  const saveBtn = document.getElementById('saveLimitBtn');
+  if (saveBtn) saveBtn.disabled = true;
+  const saved = await saveQuotaConfig(parsed.values);
+  if (saveBtn) saveBtn.disabled = false;
+
+  if (!saved) {
+    if (errEl) {
+      errEl.textContent = state.error || t('toolErrorFallback');
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
   closeOpenModals();
-  await saveQuotaConfig(parsed.values);
 
   if (
     parsed.values.enableLiveQuota !== prevLiveEnabled ||
@@ -896,7 +961,7 @@ async function handleExport(format) {
       await navigator.clipboard.writeText(content);
       showToast(t('copiedFallbackMsg'));
     } catch {
-      // ignore if clipboard is also unavailable
+      showToast(t('exportFailedMsg'));
     }
   }
 }
@@ -916,16 +981,20 @@ function renderInitialState() {
   initialSlot.classList.remove('hidden');
 
   if (state.error) {
+    const busy = state.usageInFlight > 0 || state.connecting;
     initialSlot.innerHTML = `
       <div class="card initial-error-card">
         <div><strong>${t('loadFailedTitle')}</strong></div>
         <div class="initial-error-msg">${escapeHtml(state.error)}</div>
-        <button class="btn btn-primary" id="retryInitialBtn" type="button" ${state.usageInFlight > 0 ? 'disabled' : ''}>
-          ${state.usageInFlight > 0 ? t('refreshing') : t('retryBtn')}
+        <button class="btn btn-primary" id="retryInitialBtn" type="button" ${busy ? 'disabled' : ''}>
+          ${busy ? t('refreshing') : t('retryBtn')}
         </button>
       </div>
     `;
-    document.getElementById('retryInitialBtn')?.addEventListener('click', () => refreshAll(false));
+    document.getElementById('retryInitialBtn')?.addEventListener('click', () => {
+      if (!state.connected) initApp();
+      else refreshAll(false);
+    });
   } else {
     initialSlot.innerHTML = `<div class="empty-state">${t('loadingLogs')}</div>`;
   }
@@ -945,7 +1014,7 @@ function renderHeaderSlot() {
         <div class="subtitle">${t('subtitlePrefix')}${fmtTime(d.generatedAt)} · ${t('subtitleZeroToken')}</div>
       </div>
       <div class="header-actions">
-        <button class="btn ${cfg.privacyMode ? 'btn-active' : ''}" id="privacyToggleBtn" type="button">
+        <button class="btn ${cfg.privacyMode ? 'btn-active' : ''}" id="privacyToggleBtn" type="button" aria-pressed="${cfg.privacyMode ? 'true' : 'false'}">
           ${cfg.privacyMode ? '🙈' : '👁'} ${t('privacyMode')}
         </button>
         <label class="checkbox-label">
@@ -1168,7 +1237,7 @@ function renderQuotaSlot() {
         <div class="card-title-row">
           <span>${t('quotaTitle')}</span>
           <span class="live-updated">${t('quotaAllSourcesHint')}</span>
-          <button class="pill-toggle ${cfg.includeCacheInQuota ? 'active' : ''}" id="toggleCacheQuotaBtn" type="button">
+          <button class="pill-toggle ${cfg.includeCacheInQuota ? 'active' : ''}" id="toggleCacheQuotaBtn" type="button" aria-pressed="${cfg.includeCacheInQuota ? 'true' : 'false'}">
             ${cfg.includeCacheInQuota ? t('includeCache') : t('excludeCache')}
           </button>
         </div>
@@ -1190,19 +1259,27 @@ function renderQuotaSlot() {
   });
 }
 
-function renderFilterSlot() {
+function renderFilterSlot({ isAuto = false } = {}) {
   const slot = document.getElementById('filterSlot');
   if (!slot || !state.data) return;
-  const activeId = document.activeElement?.id;
-  if (activeId === 'customStartDate' || activeId === 'customEndDate') return;
+  const activeEl = document.activeElement;
+  const focusInCustomBar = Boolean(
+    activeEl &&
+    (activeEl.id === 'customStartDate' || activeEl.id === 'customEndDate' || activeEl.id === 'applyCustomDatesBtn')
+  );
+  if (focusInCustomBar) return;
+  if (isAuto && state.customDatesDirty) return;
+
+  const shownStart = state.customDatesDirty ? state.draftStartDate : state.startDate;
+  const shownEnd = state.customDatesDirty ? state.draftEndDate : state.endDate;
 
   const customBar = state.range === 'custom'
     ? `
       <div class="custom-date-bar">
         <label for="customStartDate">${t('dateFrom')}</label>
-        <input type="date" class="date-input" id="customStartDate" value="${escapeHtml(state.startDate || '')}" />
+        <input type="date" class="date-input" id="customStartDate" value="${escapeHtml(shownStart || '')}" />
         <label for="customEndDate">${t('dateTo')}</label>
-        <input type="date" class="date-input" id="customEndDate" value="${escapeHtml(state.endDate || '')}" />
+        <input type="date" class="date-input" id="customEndDate" value="${escapeHtml(shownEnd || '')}" />
         <button class="btn btn-sm btn-primary" id="applyCustomDatesBtn" type="button">${t('applyDates')}</button>
       </div>
     `
@@ -1213,7 +1290,7 @@ function renderFilterSlot() {
       <div class="filter-bar">
         <div class="filter-title">${t('filterTitle')}</div>
         <div class="filter-groups">
-          <div class="tabs">
+          <div class="tabs" role="tablist" aria-label="Source filter">
             ${[
               ['all', t('srcAll')],
               ['app', 'App'],
@@ -1221,11 +1298,11 @@ function renderFilterSlot() {
             ]
               .map(
                 ([val, label]) =>
-                  `<button class="tab-btn source-tab ${state.source === val ? 'active' : ''}" type="button" data-source="${val}">${label}</button>`
+                  `<button class="tab-btn source-tab ${state.source === val ? 'active' : ''}" type="button" role="tab" aria-selected="${state.source === val ? 'true' : 'false'}" data-source="${val}">${label}</button>`
               )
               .join('')}
           </div>
-          <div class="tabs">
+          <div class="tabs" role="tablist" aria-label="Time range filter">
             ${[
               ['5h', t('r5h')],
               ['24h', t('r24h')],
@@ -1236,7 +1313,7 @@ function renderFilterSlot() {
             ]
               .map(
                 ([val, label]) =>
-                  `<button class="tab-btn range-tab ${state.range === val ? 'active' : ''}" type="button" data-range="${val}">${label}</button>`
+                  `<button class="tab-btn range-tab ${state.range === val ? 'active' : ''}" type="button" role="tab" aria-selected="${state.range === val ? 'true' : 'false'}" data-range="${val}">${label}</button>`
               )
               .join('')}
           </div>
@@ -1259,30 +1336,48 @@ function renderFilterSlot() {
     btn.addEventListener('click', () => {
       state.range = btn.dataset.range;
       state.convPage = 1;
+      state.customDatesDirty = false;
       if (state.range === 'custom' && (!state.startDate || !state.endDate)) {
         const def = getDefaultCustomDateRange();
         state.startDate = def.startDate;
         state.endDate = def.endDate;
       }
+      state.draftStartDate = state.startDate;
+      state.draftEndDate = state.endDate;
       renderFilterSlot();
       fetchUsage({ isAuto: false });
     });
   });
 
+  const startInput = document.getElementById('customStartDate');
+  const endInput = document.getElementById('customEndDate');
+  const markDirty = () => {
+    state.draftStartDate = startInput?.value || '';
+    state.draftEndDate = endInput?.value || '';
+    state.customDatesDirty = true;
+  };
+  startInput?.addEventListener('input', markDirty);
+  startInput?.addEventListener('change', markDirty);
+  endInput?.addEventListener('input', markDirty);
+  endInput?.addEventListener('change', markDirty);
+
   const applyDates = () => {
-    const startVal = document.getElementById('customStartDate')?.value || '';
-    const endVal = document.getElementById('customEndDate')?.value || '';
+    const startVal = startInput?.value || '';
+    const endVal = endInput?.value || '';
     state.startDate = startVal || null;
     state.endDate = endVal || null;
+    state.draftStartDate = state.startDate;
+    state.draftEndDate = state.endDate;
+    state.customDatesDirty = false;
     state.convPage = 1;
     fetchUsage({ isAuto: false });
   };
 
   document.getElementById('applyCustomDatesBtn')?.addEventListener('click', applyDates);
-  document.getElementById('customStartDate')?.addEventListener('keydown', (e) => {
+  startInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') applyDates();
   });
-  document.getElementById('customEndDate')?.addEventListener('keydown', (e) => {
+  endInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') applyDates();
   });
 }
@@ -1404,9 +1499,9 @@ function renderModelDistSlot() {
     <div class="card">
       <div class="card-header">
         <div class="card-title-row">${t('modelDistTitle')}</div>
-        <div class="tabs">
-          <button class="tab-btn view-tab ${cfg.viewMode === 'card' ? 'active' : ''}" type="button" data-view="card">${t('viewCard')}</button>
-          <button class="tab-btn view-tab ${cfg.viewMode === 'list' ? 'active' : ''}" type="button" data-view="list">${t('viewList')}</button>
+        <div class="tabs" role="tablist" aria-label="Model view mode">
+          <button class="tab-btn view-tab ${cfg.viewMode === 'card' ? 'active' : ''}" type="button" role="tab" aria-selected="${cfg.viewMode === 'card' ? 'true' : 'false'}" data-view="card">${t('viewCard')}</button>
+          <button class="tab-btn view-tab ${cfg.viewMode === 'list' ? 'active' : ''}" type="button" role="tab" aria-selected="${cfg.viewMode === 'list' ? 'true' : 'false'}" data-view="list">${t('viewList')}</button>
         </div>
       </div>
       ${renderModelDistribution(d)}
@@ -1469,7 +1564,7 @@ function renderDailyChart(daily) {
 
   return `
     <div class="chart-wrap" id="dailyChartWrap">
-      <svg viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="none">
+      <svg viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">
         <line x1="${padL}" y1="${padT}" x2="${width - padR}" y2="${padT}" stroke="var(--chart-grid)" />
         <line x1="${padL}" y1="${padT + plotH / 2}" x2="${width - padR}" y2="${padT + plotH / 2}" stroke="var(--chart-grid)" />
         <line x1="${padL}" y1="${padT + plotH}" x2="${width - padR}" y2="${padT + plotH}" stroke="var(--chart-axis)" />
@@ -1483,9 +1578,10 @@ function renderDailyChart(daily) {
   `;
 }
 
-function renderAnalyticsSlot() {
+function renderAnalyticsSlot({ isAuto = false } = {}) {
   const slot = document.getElementById('analyticsSlot');
   if (!slot || !state.data) return;
+  if (isAuto && state.isChartHovered) return;
   const d = state.data;
 
   slot.innerHTML = `
@@ -1493,7 +1589,7 @@ function renderAnalyticsSlot() {
       <div class="card">
         <div class="card-header">
           <div class="card-title-row">${t('dailyTrend')}</div>
-          <button class="pill-toggle ${state.showCacheInChart ? 'active' : ''}" id="toggleChartCacheBtn" type="button">
+          <button class="pill-toggle ${state.showCacheInChart ? 'active' : ''}" id="toggleChartCacheBtn" type="button" aria-pressed="${state.showCacheInChart ? 'true' : 'false'}">
             ${state.showCacheInChart ? t('hideCache') : t('showCache')}
           </button>
         </div>
@@ -1532,6 +1628,13 @@ function renderAnalyticsSlot() {
   const wrap = document.getElementById('dailyChartWrap');
   const tooltip = document.getElementById('chartTooltip');
   if (wrap && tooltip && d.daily) {
+    wrap.addEventListener('mouseenter', () => {
+      state.isChartHovered = true;
+    });
+    wrap.addEventListener('mouseleave', () => {
+      state.isChartHovered = false;
+      tooltip.style.display = 'none';
+    });
     wrap.querySelectorAll('.chart-bar-group').forEach((g) => {
       g.addEventListener('mouseenter', (e) => {
         const day = d.daily[Number(g.dataset.idx)];
@@ -1554,7 +1657,7 @@ function renderAnalyticsSlot() {
   }
 }
 
-function renderConversationsSection() {
+function renderConversationsSection({ isAuto = false } = {}) {
   if (!state.data) return;
   const d = state.data;
   const cfg = d.config;
@@ -1654,7 +1757,7 @@ function renderConversationsSection() {
   }
 
   const pagSlot = document.getElementById('convPaginationSlot');
-  if (pagSlot) {
+  if (pagSlot && !(isAuto && document.activeElement?.id === 'pageSizeSelect')) {
     if (paged.totalItems === 0) {
       pagSlot.innerHTML = '';
     } else {
@@ -1702,22 +1805,53 @@ function renderConversationsSection() {
   }
 }
 
-function renderAllSlots() {
+function captureDashboardFocus() {
+  const el = document.activeElement;
+  const container = document.getElementById('dashboardContainer');
+  if (!el || !container || !container.contains(el) || el.id === 'convSearchInput') {
+    return null;
+  }
+  if (el.id) return { type: 'id', value: el.id };
+  if (el.dataset?.source) return { type: 'attr', attr: 'data-source', value: el.dataset.source };
+  if (el.dataset?.range) return { type: 'attr', attr: 'data-range', value: el.dataset.range };
+  if (el.dataset?.view) return { type: 'attr', attr: 'data-view', value: el.dataset.view };
+  if (el.dataset?.sort) return { type: 'attr', attr: 'data-sort', value: el.dataset.sort };
+  if (el.dataset?.conv) return { type: 'attr', attr: 'data-conv', value: el.dataset.conv };
+  return null;
+}
+
+function restoreDashboardFocus(desc) {
+  if (!desc || isAnyModalOpen()) return;
+  let target = null;
+  if (desc.type === 'id') {
+    target = document.getElementById(desc.value);
+  } else if (desc.type === 'attr') {
+    const escaped = String(desc.value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    target = document.querySelector(`#dashboardContainer [${desc.attr}="${escaped}"]`);
+  }
+  if (target && typeof target.focus === 'function') {
+    target.focus({ preventScroll: true });
+  }
+}
+
+function renderAllSlots({ isAuto = false } = {}) {
   ensureShell();
   renderInitialState();
   if (!state.data) return;
 
+  const focusDesc = captureDashboardFocus();
   syncStaticModalLabels();
   renderHeaderSlot();
   renderErrorBannerSlot();
   renderFormatWarningSlot();
   renderLiveQuotaSlot();
   renderQuotaSlot();
-  renderFilterSlot();
+  renderFilterSlot({ isAuto });
   renderKpiSlot();
   renderModelDistSlot();
-  renderAnalyticsSlot();
-  renderConversationsSection();
+  renderAnalyticsSlot({ isAuto });
+  renderConversationsSection({ isAuto });
+  restoreDashboardFocus(focusDesc);
 }
 
 const app = new App({ name: 'Usage Dashboard', version: '1.2.0' }, {});
@@ -1749,12 +1883,25 @@ async function fetchUsage({ isAuto = false } = {}) {
       arguments: buildUsageToolArgs(),
     });
     if (seq !== state.usageSeq) return;
-    if (res?.structuredContent) {
-      state.data = res.structuredContent;
-      if (res.structuredContent.liveQuota !== undefined) {
-        state.liveQuota = res.structuredContent.liveQuota;
+    const parsed = extractToolResultPayload(res, t('toolErrorFallback'));
+    if (parsed.ok) {
+      state.data = parsed.data;
+      if (parsed.data.liveQuota !== undefined) {
+        state.liveQuota = parsed.data.liveQuota;
+      }
+      if (state.range === 'custom' && !state.customDatesDirty) {
+        if (parsed.data.startDate) {
+          state.startDate = parsed.data.startDate;
+          state.draftStartDate = parsed.data.startDate;
+        }
+        if (parsed.data.endDate) {
+          state.endDate = parsed.data.endDate;
+          state.draftEndDate = parsed.data.endDate;
+        }
       }
       state.error = null;
+    } else {
+      state.error = parsed.error;
     }
   } catch (err) {
     if (seq !== state.usageSeq) return;
@@ -1762,7 +1909,7 @@ async function fetchUsage({ isAuto = false } = {}) {
   } finally {
     state.usageInFlight = Math.max(0, state.usageInFlight - 1);
     if (seq === state.usageSeq || state.usageInFlight === 0) {
-      renderAllSlots();
+      renderAllSlots({ isAuto });
     }
   }
 }
@@ -1803,6 +1950,8 @@ function refreshAll(forceLiveRefresh = false) {
 
 async function saveQuotaConfig(updates) {
   const seq = ++state.usageSeq;
+  state.usageInFlight += 1;
+  let ok = false;
   try {
     const args = {
       ...updates,
@@ -1818,16 +1967,26 @@ async function saveQuotaConfig(updates) {
       name: 'save_quota_config',
       arguments: args,
     });
-    if (seq !== state.usageSeq) return;
-    if (res?.structuredContent) {
-      state.data = res.structuredContent;
+    if (seq !== state.usageSeq) return false;
+    const parsed = extractToolResultPayload(res, t('toolErrorFallback'));
+    if (parsed.ok) {
+      state.data = parsed.data;
       state.error = null;
-      renderAllSlots();
+      ok = true;
+    } else {
+      state.error = parsed.error;
     }
   } catch (err) {
+    if (seq !== state.usageSeq) return false;
     state.error = err?.message || String(err);
-    renderErrorBannerSlot();
+  } finally {
+    state.usageInFlight = Math.max(0, state.usageInFlight - 1);
+    if (seq === state.usageSeq) {
+      if (ok) renderAllSlots();
+      else renderErrorBannerSlot();
+    }
   }
+  return ok;
 }
 
 async function openConversationModal(convKey, triggerEl) {
@@ -1836,6 +1995,7 @@ async function openConversationModal(convKey, triggerEl) {
   const bodyEl = document.getElementById('detailModalBody');
   if (!modal || !titleEl || !bodyEl) return;
 
+  const reqSeq = ++state.detailSeq;
   state.lastModalTrigger = triggerEl || document.activeElement;
   modal.classList.add('open');
   titleEl.textContent = t('loadingDetail');
@@ -1847,6 +2007,7 @@ async function openConversationModal(convKey, triggerEl) {
       name: 'get_conversation_details',
       arguments: { convKey },
     });
+    if (reqSeq !== state.detailSeq || !modal.classList.contains('open')) return;
     const detail = res?.structuredContent;
     if (!detail || !detail.steps) {
       bodyEl.innerHTML = `<div class="empty-state">${t('noDetail')}</div>`;
@@ -1889,6 +2050,7 @@ async function openConversationModal(convKey, triggerEl) {
           </table>
         `;
   } catch {
+    if (reqSeq !== state.detailSeq || !modal.classList.contains('open')) return;
     bodyEl.innerHTML = `<div class="empty-state">${t('noDetail')}</div>`;
   }
 }
@@ -1917,19 +2079,32 @@ app.ontoolinput = ({ arguments: args }) => {
 };
 
 app.ontoolresult = (result) => {
-  if (result?.structuredContent) {
-    state.data = result.structuredContent;
-    if (result.structuredContent.liveQuota !== undefined) {
+  if (!result?.structuredContent) return;
+  if (state.usageSeq > 0) {
+    if (!state.liveQuota && result.structuredContent.liveQuota !== undefined) {
       state.liveQuota = result.structuredContent.liveQuota;
+      renderLiveQuotaSlot();
     }
-    state.range = state.data.range || state.range;
-    state.source = state.data.source || state.source;
-    if (state.data.startDate) state.startDate = state.data.startDate;
-    if (state.data.endDate) state.endDate = state.data.endDate;
-    state.error = null;
-    renderAllSlots();
-    setupAutoRefresh();
+    return;
   }
+  state.data = result.structuredContent;
+  if (result.structuredContent.liveQuota !== undefined) {
+    state.liveQuota = result.structuredContent.liveQuota;
+  }
+  state.range = state.data.range || state.range;
+  state.source = state.data.source || state.source;
+  if (state.data.startDate) {
+    state.startDate = state.data.startDate;
+    state.draftStartDate = state.data.startDate;
+  }
+  if (state.data.endDate) {
+    state.endDate = state.data.endDate;
+    state.draftEndDate = state.data.endDate;
+  }
+  state.customDatesDirty = false;
+  state.error = null;
+  renderAllSlots();
+  setupAutoRefresh();
 };
 
 app.onhostcontextchanged = (ctx) => {
@@ -1937,18 +2112,35 @@ app.onhostcontextchanged = (ctx) => {
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 };
 
-ensureShell();
-renderInitialState();
+async function initApp() {
+  if (state.connecting) return;
+  state.connecting = true;
+  state.error = null;
+  ensureShell();
+  renderInitialState();
 
-await app.connect();
-const ctx = app.getHostContext();
-if (ctx?.theme) applyDocumentTheme(ctx.theme);
-if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-
-if (!state.data) {
-  await fetchUsage({ isAuto: false });
-  if (state.data?.config?.enableLiveQuota !== false) {
-    fetchLiveQuota({ forceLiveRefresh: false, isAuto: false });
+  try {
+    await app.connect();
+    state.connected = true;
+  } catch (err) {
+    state.connecting = false;
+    state.error = err?.message || t('connectFailedMsg');
+    renderInitialState();
+    return;
   }
-  setupAutoRefresh();
+
+  state.connecting = false;
+  const ctx = app.getHostContext();
+  if (ctx?.theme) applyDocumentTheme(ctx.theme);
+  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+
+  if (!state.data) {
+    await fetchUsage({ isAuto: false });
+    if (state.data?.config?.enableLiveQuota !== false) {
+      fetchLiveQuota({ forceLiveRefresh: false, isAuto: false });
+    }
+    setupAutoRefresh();
+  }
 }
+
+initApp();
