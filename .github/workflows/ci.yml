@@ -7,13 +7,18 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node-version: [18, 20, 22]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node-version }}
           cache: npm
           cache-dependency-path: plugin/package-lock.json
 
@@ -21,23 +26,20 @@ jobs:
         working-directory: plugin
         run: npm ci --no-audit --no-fund
 
-      - name: Run unit tests
+      - name: Run unit and integration tests
         working-directory: plugin
         run: npm test
 
       - name: Verify reproducible app.html build
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 20
         run: |
           node plugin/build-ui.mjs
           git diff --exit-code plugin/app.html
 
+      - name: Audit runtime dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        working-directory: plugin
+        run: npm audit --omit=dev --audit-level=high
+
       - name: End-to-end install, upgrade, and uninstall check
-        run: |
-          node install.mjs --dir=/tmp/ci-usage-dashboard --lang=en --strategy=daemon-first
-          test -f /tmp/ci-usage-dashboard/mcp_config.json
-          test -f /tmp/ci-usage-dashboard/.data/config.json
-          node install.mjs --dir=/tmp/ci-usage-dashboard --lang=zh-TW
-          grep -q '"language": "en"' /tmp/ci-usage-dashboard/.data/config.json
-          node install.mjs --dir=/tmp/ci-usage-dashboard --uninstall
-          test -f /tmp/ci-usage-dashboard/.data/config.json
-          node install.mjs --dir=/tmp/ci-usage-dashboard --uninstall --purge-data
-          test ! -e /tmp/ci-usage-dashboard
+        run: node scripts/ci-smoke.mjs

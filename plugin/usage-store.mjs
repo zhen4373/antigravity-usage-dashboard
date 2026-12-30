@@ -65,20 +65,36 @@ function getBrainRoots() {
   return candidates.filter((c) => fs.existsSync(c.dir));
 }
 
-function normalizeConfig(raw = {}) {
-  const warningThreshold = Number(raw.warningThreshold);
-  const dangerThreshold = Number(raw.dangerThreshold);
-  const refreshSec = Number(raw.liveQuotaRefreshSec);
+function parseNumericInput(val) {
+  if (val === '' || val === null || val === undefined || typeof val === 'boolean') {
+    return NaN;
+  }
+  return Number(val);
+}
+
+export function normalizeConfig(raw = {}) {
+  const rolling5h = parseNumericInput(raw.rolling5hLimit);
+  const rolling7d = parseNumericInput(raw.rolling7dLimit);
+  const warningThreshold = parseNumericInput(raw.warningThreshold);
+  const dangerThreshold = parseNumericInput(raw.dangerThreshold);
+  const refreshSec = parseNumericInput(raw.liveQuotaRefreshSec);
+
+  const safeWarning = Number.isFinite(warningThreshold) && warningThreshold >= 1 && warningThreshold <= 99
+    ? Math.round(warningThreshold)
+    : DEFAULT_CONFIG.warningThreshold;
+  let safeDanger = Number.isFinite(dangerThreshold) && dangerThreshold >= 0 && dangerThreshold <= 98
+    ? Math.round(dangerThreshold)
+    : DEFAULT_CONFIG.dangerThreshold;
+  if (safeDanger >= safeWarning) {
+    safeDanger = Math.max(0, safeWarning - 1);
+  }
+
   return {
-    rolling5hLimit: Number(raw.rolling5hLimit) > 0 ? Number(raw.rolling5hLimit) : DEFAULT_CONFIG.rolling5hLimit,
-    rolling7dLimit: Number(raw.rolling7dLimit) > 0 ? Number(raw.rolling7dLimit) : DEFAULT_CONFIG.rolling7dLimit,
+    rolling5hLimit: Number.isFinite(rolling5h) && rolling5h > 0 ? rolling5h : DEFAULT_CONFIG.rolling5hLimit,
+    rolling7dLimit: Number.isFinite(rolling7d) && rolling7d > 0 ? rolling7d : DEFAULT_CONFIG.rolling7dLimit,
     includeCacheInQuota: typeof raw.includeCacheInQuota === 'boolean' ? raw.includeCacheInQuota : DEFAULT_CONFIG.includeCacheInQuota,
-    warningThreshold: Number.isFinite(warningThreshold) && warningThreshold >= 1 && warningThreshold <= 99
-      ? warningThreshold
-      : DEFAULT_CONFIG.warningThreshold,
-    dangerThreshold: Number.isFinite(dangerThreshold) && dangerThreshold >= 0 && dangerThreshold < 99
-      ? dangerThreshold
-      : DEFAULT_CONFIG.dangerThreshold,
+    warningThreshold: safeWarning,
+    dangerThreshold: safeDanger,
     viewMode: raw.viewMode === 'list' || raw.viewMode === 'card' ? raw.viewMode : DEFAULT_CONFIG.viewMode,
     privacyMode: typeof raw.privacyMode === 'boolean' ? raw.privacyMode : DEFAULT_CONFIG.privacyMode,
     language: ['zh-TW', 'en', 'zh-CN'].includes(raw.language) ? raw.language : DEFAULT_CONFIG.language,
@@ -106,9 +122,12 @@ export function loadConfig(dataDir) {
   return { ...DEFAULT_CONFIG };
 }
 
-export function saveConfig(dataDir, updates) {
+export function saveConfig(dataDir, updates = {}) {
   const current = loadConfig(dataDir);
-  const next = normalizeConfig({ ...current, ...updates });
+  const defined = Object.fromEntries(
+    Object.entries(updates || {}).filter(([, v]) => v !== undefined)
+  );
+  const next = normalizeConfig({ ...current, ...defined });
   if (dataDir) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify(next, null, 2), {
@@ -119,11 +138,127 @@ export function saveConfig(dataDir, updates) {
   return next;
 }
 
+const transcriptCache = new Map();
+
+export function clearTranscriptCache() {
+  transcriptCache.clear();
+}
+
+function hasNumericTokenField(val) {
+  if (typeof val === 'number') return Number.isFinite(val);
+  if (typeof val === 'string' && val.trim() !== '') return Number.isFinite(Number(val));
+  return false;
+}
+
+function parseTranscriptFile(logPath, source, convId) {
+  const raw = fs.readFileSync(logPath, 'utf8');
+  const convKey = `${source}:${convId}`;
+  let convTitle = '';
+  let convFirstTs = Infinity;
+  let convLastTs = 0;
+  const events = [];
+  let validLines = 0;
+  let malformedLines = 0;
+  let userInputs = 0;
+  let plannerSteps = 0;
+  let plannerStepsMissingTokens = 0;
+
+  const lines = raw.split('\n');
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let step;
+    try {
+      step = JSON.parse(line);
+      validLines += 1;
+    } catch {
+      malformedLines += 1;
+      continue;
+    }
+
+    if (!step || typeof step !== 'object') {
+      malformedLines += 1;
+      continue;
+    }
+
+    const ts = step.created_at ? Date.parse(step.created_at) : NaN;
+    if (Number.isFinite(ts)) {
+      if (ts < convFirstTs) convFirstTs = ts;
+      if (ts > convLastTs) convLastTs = ts;
+    }
+
+    if (step.type === 'USER_INPUT') {
+      userInputs += 1;
+      if (!convTitle && step.content) {
+        convTitle = extractTitle(step.content);
+      }
+    }
+
+    if (step.type === 'PLANNER_RESPONSE') {
+      plannerSteps += 1;
+      const hasInput = hasNumericTokenField(step.input_tokens);
+      const hasCache = hasNumericTokenField(step.cache_read_tokens);
+      const hasOutput = hasNumericTokenField(step.output_tokens);
+      if (!hasInput && !hasCache && !hasOutput) {
+        plannerStepsMissingTokens += 1;
+      }
+
+      const inputTokens = hasInput ? Number(step.input_tokens) : 0;
+      const cacheReadTokens = hasCache ? Number(step.cache_read_tokens) : 0;
+      const outputTokens = hasOutput ? Number(step.output_tokens) : 0;
+      const modelRaw = step.model || 'unknown';
+      const toolNames = Array.isArray(step.tool_calls)
+        ? step.tool_calls.map((t) => t?.name).filter(Boolean)
+        : [];
+
+      events.push({
+        convKey,
+        convId,
+        source,
+        stepIndex: Number(step.step_index) || 0,
+        ts: Number.isFinite(ts) ? ts : 0,
+        createdAt: step.created_at || null,
+        modelRaw,
+        modelName: formatModelName(modelRaw),
+        inputTokens,
+        cacheReadTokens,
+        outputTokens,
+        totalTokens: inputTokens + cacheReadTokens + outputTokens,
+        toolNames,
+      });
+    }
+  }
+
+  const unrecognized = validLines > 0 && plannerSteps === 0 && userInputs === 0;
+  return {
+    events,
+    convMeta: {
+      convKey,
+      convId,
+      source,
+      title: convTitle || convId.slice(0, 8),
+      firstTs: Number.isFinite(convFirstTs) ? convFirstTs : 0,
+      lastTs: convLastTs,
+      logPath,
+    },
+    stats: {
+      source,
+      validLines,
+      malformedLines,
+      plannerSteps,
+      plannerStepsMissingTokens,
+      unrecognized,
+    },
+  };
+}
+
 function scanTranscripts(sourceFilter = 'all', brainRoots = null) {
   const baseRoots = Array.isArray(brainRoots) ? brainRoots : getBrainRoots();
   const roots = baseRoots.filter((r) => sourceFilter === 'all' || r.source === sourceFilter);
   const events = [];
   const conversations = new Map();
+  const fileStats = [];
+  const seenPaths = new Set();
+  const scannedRootPrefixes = [];
 
   for (const root of roots) {
     let entries;
@@ -132,87 +267,58 @@ function scanTranscripts(sourceFilter = 'all', brainRoots = null) {
     } catch {
       continue;
     }
+    scannedRootPrefixes.push(`${path.resolve(root.dir)}${path.sep}`);
 
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const convId = entry.name;
-      const logPath = path.join(root.dir, convId, '.system_generated', 'logs', 'transcript.jsonl');
-      if (!fs.existsSync(logPath)) continue;
-
-      let raw;
+      const logPath = path.resolve(root.dir, convId, '.system_generated', 'logs', 'transcript.jsonl');
+      let st;
       try {
-        raw = fs.readFileSync(logPath, 'utf8');
+        st = fs.statSync(logPath);
+        if (!st.isFile()) continue;
       } catch {
         continue;
       }
 
-      const convKey = `${root.source}:${convId}`;
-      let convTitle = '';
-      let convFirstTs = Infinity;
-      let convLastTs = 0;
-
-      const lines = raw.split('\n');
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let step;
+      seenPaths.add(logPath);
+      const cached = transcriptCache.get(logPath);
+      let parsed;
+      if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.source === root.source) {
+        parsed = cached;
+      } else {
         try {
-          step = JSON.parse(line);
+          const fresh = parseTranscriptFile(logPath, root.source, convId);
+          parsed = {
+            ...fresh,
+            mtimeMs: st.mtimeMs,
+            size: st.size,
+            source: root.source,
+          };
+          transcriptCache.set(logPath, parsed);
         } catch {
           continue;
         }
-
-        const ts = step.created_at ? Date.parse(step.created_at) : NaN;
-        if (Number.isFinite(ts)) {
-          if (ts < convFirstTs) convFirstTs = ts;
-          if (ts > convLastTs) convLastTs = ts;
-        }
-
-        if (!convTitle && step.type === 'USER_INPUT' && step.content) {
-          convTitle = extractTitle(step.content);
-        }
-
-        if (step.type === 'PLANNER_RESPONSE') {
-          const inputTokens = Number(step.input_tokens) || 0;
-          const cacheReadTokens = Number(step.cache_read_tokens) || 0;
-          const outputTokens = Number(step.output_tokens) || 0;
-          const modelRaw = step.model || 'unknown';
-          const toolNames = Array.isArray(step.tool_calls)
-            ? step.tool_calls.map((t) => t?.name).filter(Boolean)
-            : [];
-
-          events.push({
-            convKey,
-            convId,
-            source: root.source,
-            stepIndex: Number(step.step_index) || 0,
-            ts: Number.isFinite(ts) ? ts : 0,
-            createdAt: step.created_at || null,
-            modelRaw,
-            modelName: formatModelName(modelRaw),
-            inputTokens,
-            cacheReadTokens,
-            outputTokens,
-            totalTokens: inputTokens + cacheReadTokens + outputTokens,
-            toolNames,
-          });
-        }
       }
 
-      if (!conversations.has(convKey)) {
-        conversations.set(convKey, {
-          convKey,
-          convId,
-          source: root.source,
-          title: convTitle || convId.slice(0, 8),
-          firstTs: Number.isFinite(convFirstTs) ? convFirstTs : 0,
-          lastTs: convLastTs,
-          logPath,
-        });
+      for (const ev of parsed.events) {
+        events.push(ev);
       }
+      if (!conversations.has(parsed.convMeta.convKey)) {
+        conversations.set(parsed.convMeta.convKey, parsed.convMeta);
+      }
+      fileStats.push(parsed.stats);
     }
   }
 
-  return { events, conversations };
+  // Prune deleted files under the scanned roots so cache stays bounded
+  for (const cachedPath of transcriptCache.keys()) {
+    if (!seenPaths.has(cachedPath) && scannedRootPrefixes.some((p) => cachedPath.startsWith(p))) {
+      transcriptCache.delete(cachedPath);
+    }
+  }
+
+  return { events, conversations, fileStats };
 }
 
 function computeQuotaWindow(events, now, windowMs, limit, includeCache) {
@@ -251,18 +357,100 @@ function computeQuotaWindow(events, now, windowMs, limit, includeCache) {
   };
 }
 
-export function getUsageSummary({ dataDir, range = '24h', source = 'all', brainRoots = null } = {}) {
+function parseIsoDateLocal(dateStr, isEnd = false) {
+  if (typeof dateStr !== 'string') return null;
+  const m = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = isEnd
+    ? new Date(y, mo - 1, d, 23, 59, 59, 999)
+    : new Date(y, mo - 1, d, 0, 0, 0, 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) {
+    return null;
+  }
+  return dt.getTime();
+}
+
+function buildDiagnostics(fileStats, source) {
+  const scoped = source === 'all' ? fileStats : fileStats.filter((s) => s.source === source);
+  let transcriptFiles = scoped.length;
+  let plannerSteps = 0;
+  let plannerStepsMissingTokens = 0;
+  let unrecognizedFiles = 0;
+  let malformedLines = 0;
+
+  for (const s of scoped) {
+    plannerSteps += s.plannerSteps;
+    plannerStepsMissingTokens += s.plannerStepsMissingTokens;
+    malformedLines += s.malformedLines;
+    if (s.unrecognized) unrecognizedFiles += 1;
+  }
+
+  let formatWarningCode = null;
+  if (plannerStepsMissingTokens > 0) {
+    formatWarningCode = 'missing_token_fields';
+  } else if (transcriptFiles > 0 && plannerSteps === 0 && unrecognizedFiles > 0) {
+    formatWarningCode = 'unrecognized_transcript_format';
+  }
+
+  return {
+    transcriptFiles,
+    plannerSteps,
+    plannerStepsMissingTokens,
+    unrecognizedFiles,
+    malformedLines,
+    formatWarningCode,
+  };
+}
+
+export function getUsageSummary({
+  dataDir,
+  range = '24h',
+  source = 'all',
+  startDate = null,
+  endDate = null,
+  brainRoots = null,
+} = {}) {
   const now = Date.now();
   const config = loadConfig(dataDir);
-  const { events, conversations } = scanTranscripts(source, brainRoots);
+  // Always scan all local sources so Rolling 5h/7d account quota estimation reflects total account usage
+  const { events: allEvents, conversations, fileStats } = scanTranscripts('all', brainRoots);
 
-  // Rolling windows always use all local sources (or selected source) at current time
-  const window5h = computeQuotaWindow(events, now, RANGE_MS['5h'], config.rolling5hLimit, config.includeCacheInQuota);
-  const window7d = computeQuotaWindow(events, now, RANGE_MS['7d'], config.rolling7dLimit, config.includeCacheInQuota);
+  const window5h = computeQuotaWindow(allEvents, now, RANGE_MS['5h'], config.rolling5hLimit, config.includeCacheInQuota);
+  const window7d = computeQuotaWindow(allEvents, now, RANGE_MS['7d'], config.rolling7dLimit, config.includeCacheInQuota);
 
-  const rangeMs = RANGE_MS[range] ?? RANGE_MS['24h'];
-  const cutoff = rangeMs === Infinity ? -Infinity : now - rangeMs;
-  const filtered = events.filter((e) => e.ts >= cutoff);
+  const sourceEvents = source === 'all' ? allEvents : allEvents.filter((e) => e.source === source);
+
+  let normalizedStartDate = null;
+  let normalizedEndDate = null;
+  let filtered;
+
+  if (range === 'custom') {
+    let startMs = parseIsoDateLocal(startDate, false);
+    let endMs = parseIsoDateLocal(endDate, true);
+    normalizedStartDate = startMs !== null ? startDate.trim() : null;
+    normalizedEndDate = endMs !== null ? endDate.trim() : null;
+    if (startMs !== null && endMs !== null && startMs > endMs) {
+      const tmpDate = normalizedStartDate;
+      normalizedStartDate = normalizedEndDate;
+      normalizedEndDate = tmpDate;
+      startMs = parseIsoDateLocal(normalizedStartDate, false);
+      endMs = parseIsoDateLocal(normalizedEndDate, true);
+    }
+    filtered = sourceEvents.filter((e) => {
+      if (startMs !== null && e.ts < startMs) return false;
+      if (endMs !== null && e.ts > endMs) return false;
+      return true;
+    });
+  } else {
+    const rangeMs = RANGE_MS[range] ?? RANGE_MS['24h'];
+    const cutoff = rangeMs === Infinity ? -Infinity : now - rangeMs;
+    filtered = sourceEvents.filter((e) => e.ts >= cutoff);
+  }
+
+  const diagnostics = buildDiagnostics(fileStats, source);
 
   let totalInput = 0;
   let totalCacheRead = 0;
@@ -415,7 +603,10 @@ export function getUsageSummary({ dataDir, range = '24h', source = 'all', brainR
     generatedAt: now,
     range,
     source,
+    startDate: normalizedStartDate,
+    endDate: normalizedEndDate,
     config,
+    diagnostics,
     quota: {
       window5h,
       window7d,
@@ -439,22 +630,20 @@ export function getUsageSummary({ dataDir, range = '24h', source = 'all', brainR
   };
 }
 
-export async function getUsageSummaryAsync({
+export async function getLiveQuotaOnly({
   dataDir,
-  range = '24h',
-  source = 'all',
+  config = null,
   forceLiveRefresh = false,
 } = {}) {
-  const summary = getUsageSummary({ dataDir, range, source });
-  let liveQuota;
+  const effectiveConfig = config || loadConfig(dataDir);
   try {
-    liveQuota = await getLiveAntigravityQuota({
+    return await getLiveAntigravityQuota({
       dataDir,
-      config: summary.config,
+      config: effectiveConfig,
       force: forceLiveRefresh,
     });
   } catch {
-    liveQuota = {
+    return {
       status: 'unavailable',
       source: 'none',
       planName: null,
@@ -465,6 +654,27 @@ export async function getUsageSummaryAsync({
       error: 'Live quota check failed unexpectedly',
     };
   }
+}
+
+export async function getUsageSummaryAsync({
+  dataDir,
+  range = '24h',
+  source = 'all',
+  startDate = null,
+  endDate = null,
+  forceLiveRefresh = false,
+  includeLiveQuota = true,
+  brainRoots = null,
+} = {}) {
+  const summary = getUsageSummary({ dataDir, range, source, startDate, endDate, brainRoots });
+  if (!includeLiveQuota) {
+    return summary;
+  }
+  const liveQuota = await getLiveQuotaOnly({
+    dataDir,
+    config: summary.config,
+    forceLiveRefresh,
+  });
   return {
     ...summary,
     liveQuota,

@@ -309,7 +309,7 @@ function verifyMcpHandshake(targetDir) {
               throw new Error(`Unexpected server name: ${init?.serverInfo?.name}`);
             }
             const names = new Set(tools.map((t) => t.name));
-            for (const reqTool of ['open_usage_dashboard', 'get_usage_data', 'save_quota_config', 'get_conversation_details']) {
+            for (const reqTool of ['open_usage_dashboard', 'get_usage_data', 'get_live_quota', 'save_quota_config', 'get_conversation_details']) {
               if (!names.has(reqTool)) throw new Error(`Missing required MCP tool: ${reqTool}`);
             }
             const uiRes = resources.find((r) => r.uri === 'ui://usage-dashboard/app.html');
@@ -427,7 +427,7 @@ async function main() {
   const isUpgrade = Boolean(existingManifest);
   const mcpConfig = buildMcpConfig(targetDir, opts.nodeCmd);
 
-  console.log(`${isUpgrade ? 'Upgrading' : 'Installing'} Antigravity Usage Dashboard v${srcManifest.version || '1.1.0'}...`);
+  console.log(`${isUpgrade ? 'Upgrading' : 'Installing'} Antigravity Usage Dashboard v${srcManifest.version || '1.2.0'}...`);
   console.log(`  Source: ${SOURCE_PLUGIN_DIR}`);
   console.log(`  Target: ${targetDir}`);
   if (isUpgrade) {

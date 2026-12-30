@@ -1,10 +1,20 @@
 # Antigravity Usage Dashboard
 
+[English](./README.md) | [繁體中文](./README.zh-TW.md)
+
 A **zero-token-cost, local-only** Model Usage & Live Quota Dashboard for **Antigravity**, packaged as a ready-to-install MCP App plugin.
 
-All plugin source files, unit tests, a reproducible single-file UI bundle (`plugin/app.html`), and a cross-platform Node.js installer (`install.mjs`) live right in this repository—so you (or your Antigravity agent) can install and upgrade it from GitHub in seconds, just like an app.
+All plugin source files, unit & MCP integration tests, a reproducible single-file UI bundle (`plugin/app.html`), and a cross-platform Node.js installer (`install.mjs`) live right in this repository—so you (or your Antigravity agent) can install and upgrade it from GitHub in seconds, just like an app.
 
-> **Privacy & Zero Extra Token Cost**: Everything stays strictly on your machine. Live quota checks talk only to your local loopback Antigravity daemon (`~/.gemini/antigravity/daemon/*.json`) or the signed-in `agy` CLI (`agy usage --json`) with caching and 30-minute failure backoff, while detailed token analytics are parsed from local `transcript.jsonl` files. Opening the dashboard, switching filters, and 15-second auto-refresh communicate only between the local iframe UI and your local Node.js MCP server—**no LLM API calls are ever made**.
+> **Privacy & Zero Extra Token Cost**: Everything stays strictly on your machine. Live quota checks talk only to your local loopback Antigravity daemon (`~/.gemini/antigravity/daemon/*.json`) or the signed-in `agy` CLI (`agy usage --json`) with caching and 30-minute failure backoff, while detailed token analytics are parsed from local `transcript.jsonl` files (cached by file mtime/size). Opening the dashboard, switching filters, exporting CSV/JSON, and 15-second auto-refresh communicate only between the local iframe UI and your local Node.js MCP server—**no LLM API calls are ever made**.
+
+---
+
+## Screenshots
+
+| Dark Theme | Light Theme |
+| :---: | :---: |
+| ![Antigravity Usage Dashboard — Dark Theme](./docs/screenshots/dashboard-dark.png) | ![Antigravity Usage Dashboard — Light Theme](./docs/screenshots/dashboard-light.png) |
 
 ---
 
@@ -20,26 +30,28 @@ All plugin source files, unit tests, a reproducible single-file UI bundle (`plug
 Open a chat in Antigravity and paste either:
 
 ```text
-Install https://github.com/zhen4373/antigravity-usage-dashboard
+Install https://github.com/zhen4373/antigravity-usage-dashboard (release v1.2.0)
 ```
 
-or copy [`PROMPT.md`](./PROMPT.md) for guided language selection and upgrade confirmation. Your agent will download the repo, run `node install.mjs`, verify the MCP handshake, and give you a one-click link to enable the plugin.
+or copy [`PROMPT.md`](./PROMPT.md) for guided language selection on fresh installs and settings-preserving upgrade confirmation. Your agent will download the pinned release, run `node install.mjs`, verify the MCP handshake, and give you a one-click link to enable the plugin.
 
-### Option 2: One-Line Terminal Install / Upgrade
+### Option 2: One-Line Terminal Install / Upgrade (Pinned Release `v1.2.0`)
 
 **macOS / Linux:**
 
 ```bash
-tmp=$(mktemp -d) && git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" && rm -rf "$tmp"
+tmp=$(mktemp -d) && git clone --depth 1 --branch v1.2.0 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" && rm -rf "$tmp"
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs"; Remove-Item -Recurse -Force $tmp
+$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 --branch v1.2.0 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs"; Remove-Item -Recurse -Force $tmp
 ```
 
-> **Upgrading**: Re-run the exact same command to upgrade in place—`install.mjs` automatically preserves your `.data/` settings and cache.
+> **Upgrading**: Re-run the command with the latest release tag to upgrade in place—`install.mjs` automatically preserves your `.data/` settings and cache. Pass `--force-config` only if you want CLI flags (`--lang`, `--strategy`, `--limit-*`) to overwrite an existing `.data/config.json`.
+>
+> Want the bleeding-edge development branch instead of a pinned release? Omit `--branch v1.2.0`.
 
 #### Installer Options (`node install.mjs --help`)
 
@@ -68,16 +80,21 @@ Once `install.mjs` finishes and reports **Verified MCP server**:
 ## What You Get
 
 - **Sidebar & Side-Pane Entrypoints**: Adds **Usage Dashboard** under **Plugins** in the left sidebar and in the side pane `+` menu.
-- **Live Account Quota Monitoring**: Displays real Antigravity `5-hour` and `Weekly` remaining percentages and exact reset countdowns per model group (`Gemini`, `Claude/GPT`), plan badge, and data source (`Local Daemon` / `agy CLI` / `Cached` / `Stale Cache`), with 60-second caching, manual `Check Now`, and 30-minute CLI failure backoff.
-- **Rolling 5h & 7d Transcript Estimation**: Color-coded progress bars, remaining percentage, used/limit counters, earliest-usage release countdown, `Include Cache` / `Exclude Cache` toggle, and customizable limits (`20M` / `100M` defaults) as a continuous local fallback.
-- **KPI Overview**: Total tokens, cache hit rate, new input tokens, output tokens (including thinking), active days, and tool call counts.
-- **Breakdowns, Controls & Privacy**:
+- **Decoupled Live Account Quota Monitoring**: Displays real Antigravity `5-hour` and `Weekly` remaining percentages and exact reset countdowns per model group (`Gemini`, `Claude/GPT`), plan badge, and data source (`Local Daemon` / `agy CLI` / `Cached` / `Stale Cache`). Live quota polling runs independently (`get_live_quota`) so transcript analytics never block waiting for daemon/CLI responses.
+- **Rolling 5h & 7d Transcript Estimation**: Always aggregates all local sources (`App` + `CLI`) so account-wide remaining quota stays accurate even when filtering detailed analytics. Includes color-coded progress bars, earliest-usage release countdown, `Include Cache` / `Exclude Cache` toggle, and customizable limits (`20M` / `100M` defaults).
+- **Fast Incremental Rendering & Full Dark/Light Theme**: File mtime/size transcript caching keeps refreshes snappy, incremental DOM updates preserve open modals, scroll position, and CJK IME search composition, and theme-aware CSS variables adapt cleanly to both Dark and Light host themes.
+- **KPI Overview, Breakdowns & Format Diagnostics**:
+  - Total tokens, cache hit rate, new input tokens, output tokens (including thinking), active days, and tool call counts
   - Per-model and model-group distribution (`Card` / `List` views)
   - Interactive daily stacked bar chart with hover tooltips and cache-read toggle
   - Top 12 most-used tools
-  - Searchable, sortable conversation table with a per-step detail modal
-  - **Privacy Mode** toggle (masks conversation titles), configurable warning/danger thresholds, and 3-language UI (`English`, `Traditional Chinese`, `Simplified Chinese`)
-- **Source & Time Filters**: Filter by `All Sources` / `App` / `CLI` and `5 Hours` / `24 Hours` / `7 Days` / `30 Days` / `All`.
+  - **Format compatibility warnings**: Alerts you explicitly if Antigravity's `transcript.jsonl` schema changes or token fields are missing instead of silently displaying `0`
+- **Filters, Pagination, Export & Keyboard Shortcuts**:
+  - Filter by `All Sources` / `App` / `CLI` and `5 Hours` / `24 Hours` / `7 Days` / `30 Days` / `All` / `Custom` date range
+  - Paginated (`25` / `50` / `100` rows), searchable, sortable conversation table with a per-step detail modal
+  - **CSV & JSON export** (formula-injection safe and respects **Privacy Mode**)
+  - Keyboard shortcuts: `/` focuses search, `r` refreshes, `Esc` closes modals, `Enter`/`Space` sorts headers and opens rows
+  - **Privacy Mode** toggle, configurable warning/danger thresholds (`danger < warning` validated), and 3-language UI (`English`, `Traditional Chinese`, `Simplified Chinese`)
 
 ---
 
@@ -99,13 +116,13 @@ Live quota polling uses a local-only, fault-tolerant fallback chain (default str
 ```bash
 cd plugin
 npm ci
-npm test          # Run antigravity-quota unit tests
+npm test          # Run unit, security, UI logic, and MCP server integration tests
 npm run build     # Rebuild self-contained app.html from src/
 cd ..
-node install.mjs --dir=/tmp/test-usage-dashboard --lang=en
+node scripts/ci-smoke.mjs
 ```
 
-By default, `install.mjs` copies the CI-verified pre-built `plugin/app.html` and installs only runtime dependencies (`npm ci --omit=dev`), avoiding `esbuild` native binary postinstall issues. Pass `--rebuild` if you prefer compiling `app.html` locally from `src/`.
+By default, `install.mjs` copies the CI-verified pre-built `plugin/app.html` and installs only runtime dependencies (`npm ci --omit=dev --ignore-scripts`), avoiding `esbuild` native binary postinstall issues. Pass `--rebuild` if you prefer compiling `app.html` locally from `src/`.
 
 ---
 
@@ -121,11 +138,13 @@ By default, `install.mjs` copies the CI-verified pre-built `plugin/app.html` and
 ## Repository Contents
 
 - [`install.mjs`](./install.mjs) — Cross-platform installer, updater, uninstaller, and MCP handshake verifier.
-- [`plugin/`](./plugin/) — Complete Antigravity MCP App plugin source, pre-built `app.html`, and unit tests.
-- [`PROMPT.md`](./PROMPT.md) — Short agent-friendly install/upgrade prompt referencing this GitHub repo.
-- [`README.md`](./README.md) — Installation, architecture overview, and troubleshooting.
+- [`plugin/`](./plugin/) — Complete Antigravity MCP App plugin source, pre-built `app.html`, fixtures, and unit/integration tests.
+- [`scripts/ci-smoke.mjs`](./scripts/ci-smoke.mjs) — Cross-platform end-to-end installer smoke test.
+- [`PROMPT.md`](./PROMPT.md) — Short agent-friendly install/upgrade prompt referencing the pinned release tag.
+- [`CHANGELOG.md`](./CHANGELOG.md) — Release history and changelog.
+- [`SECURITY.md`](./SECURITY.md) — Security architecture and vulnerability reporting policy.
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution and security guidelines.
-- [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Automated tests, reproducible `app.html` build check, and installer smoke test.
+- [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Cross-platform CI matrix (Ubuntu, macOS, Windows × Node 18, 20, 22), reproducible `app.html` check, dependency audit, and installer smoke test.
 
 ---
 
@@ -133,4 +152,4 @@ By default, `install.mjs` copies the CI-verified pre-built `plugin/app.html` and
 
 - **Unofficial Project**: This is an independent, community-created project and is **not** affiliated with, endorsed by, or sponsored by Google or the Antigravity team. All trademarks belong to their respective owners.
 - **No Warranty & Quota Accuracy**: This repository and the installed plugin are provided **"AS IS"**, without warranty of any kind. Live quota panels reflect data reported by the local Antigravity daemon or `agy` CLI (which may be unavailable when using a raw API key), while the rolling 5h/7d token bars remain **local estimates** derived from `transcript.jsonl`.
-- **Internal Format Stability**: The dashboard reads `.system_generated/logs/transcript.jsonl`, local daemon discovery files (`~/.gemini/antigravity/daemon/*.json`), and `agy usage --json` output, which may change in future Antigravity updates.
+- **Internal Format Stability**: The dashboard reads `.system_generated/logs/transcript.jsonl`, local daemon discovery files (`~/.gemini/antigravity/daemon/*.json`), and `agy usage --json` output, which may change in future Antigravity updates. If token fields can no longer be read, the dashboard displays an explicit format compatibility warning.
