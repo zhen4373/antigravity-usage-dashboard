@@ -152,19 +152,23 @@ test('install.mjs refuses to install into source plugin directory and does not m
 
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-tilde-home-'));
   const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-tilde-cwd-'));
+  const realTmpCwd = fs.realpathSync(tmpCwd);
   try {
     const tildeRes = spawnSync(
       process.execPath,
       [path.join(REPO_ROOT, 'install.mjs'), '--dir=~notahome', '--dry-run'],
       {
-        cwd: tmpCwd,
+        cwd: realTmpCwd,
         encoding: 'utf8',
         env: { ...process.env, HOME: tmpHome, USERPROFILE: tmpHome },
       }
     );
     assert.equal(tildeRes.status, 0);
-    assert.equal(tildeRes.stdout.includes(path.join(tmpHome, 'notahome')), false);
-    assert.ok(tildeRes.stdout.includes(path.resolve(tmpCwd, '~notahome')));
+    const out = process.platform === 'win32' ? tildeRes.stdout.toLowerCase() : tildeRes.stdout;
+    const unexpected = path.join(tmpHome, 'notahome');
+    const expected = path.resolve(realTmpCwd, '~notahome');
+    assert.equal(out.includes(process.platform === 'win32' ? unexpected.toLowerCase() : unexpected), false);
+    assert.ok(out.includes(process.platform === 'win32' ? expected.toLowerCase() : expected));
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
     fs.rmSync(tmpCwd, { recursive: true, force: true });

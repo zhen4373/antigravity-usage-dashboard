@@ -395,7 +395,7 @@ test('getAntigravityCliCandidates ignores relative PATH entries and prioritizes 
     home: '/Users/tester',
     envPath: '.:relative/bin:/usr/local/bin:/opt/homebrew/bin',
   });
-  assert.equal(candidates[0], path.join('/Users/tester', '.gemini', 'bin', 'agy'));
+  assert.equal(candidates[0], path.posix.join('/Users/tester', '.gemini', 'bin', 'agy'));
   assert.equal(candidates.includes('agy'), false);
   assert.equal(candidates.some((p) => p.startsWith('relative')), false);
   assert.ok(candidates.includes('/usr/local/bin/agy'));
