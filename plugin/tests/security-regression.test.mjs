@@ -92,6 +92,35 @@ test('getConversationDetails blocks path traversal and escaping symlinks', () =>
   }
 });
 
+test('scanTranscripts ignores symlinked transcript.jsonl escaping brain root', () => {
+  if (process.platform === 'win32') return;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-scan-symlink-test-'));
+  const dataDir = path.join(tmp, '.data');
+  const brainDir = path.join(tmp, 'brain');
+  const outsideDir = path.join(tmp, 'outside');
+  const logDir = path.join(brainDir, 'conv-link', '.system_generated', 'logs');
+  fs.mkdirSync(logDir, { recursive: true });
+  fs.mkdirSync(outsideDir, { recursive: true });
+  const outsideFile = path.join(outsideDir, 'secret.jsonl');
+  const nowIso = new Date().toISOString();
+  fs.writeFileSync(
+    outsideFile,
+    `${JSON.stringify({ type: 'USER_INPUT', created_at: nowIso, content: '<USER_REQUEST>Outside private secret</USER_REQUEST>' })}\n${JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: nowIso, step_index: 1, model: 'gemini-3-pro', input_tokens: 999, cache_read_tokens: 0, output_tokens: 1 })}\n`,
+    'utf8'
+  );
+  fs.symlinkSync(outsideFile, path.join(logDir, 'transcript.jsonl'));
+
+  try {
+    const brainRoots = [{ source: 'app', dir: brainDir }];
+    const summary = getUsageSummary({ dataDir, range: 'all', source: 'all', brainRoots });
+    assert.equal(summary.conversations.length, 0);
+    assert.equal(summary.summary.totalTokens, 0);
+    assert.equal(JSON.stringify(summary).includes('Outside private secret'), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('install.mjs --uninstall refuses to delete an unrecognized directory', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-uninstall-guard-'));
   const sentinel = path.join(tmp, 'important.txt');

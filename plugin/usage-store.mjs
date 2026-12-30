@@ -138,6 +138,8 @@ export function saveConfig(dataDir, updates = {}) {
   return next;
 }
 
+const MAX_TRANSCRIPT_BYTES = 50 * 1024 * 1024;
+const MAX_TRANSCRIPT_CACHE_ENTRIES = 500;
 const transcriptCache = new Map();
 
 export function clearTranscriptCache() {
@@ -261,41 +263,54 @@ function scanTranscripts(sourceFilter = 'all', brainRoots = null) {
   const scannedRootPrefixes = [];
 
   for (const root of roots) {
+    let rootReal;
     let entries;
     try {
-      entries = fs.readdirSync(root.dir, { withFileTypes: true });
+      rootReal = fs.realpathSync(path.resolve(root.dir));
+      entries = fs.readdirSync(rootReal, { withFileTypes: true });
     } catch {
       continue;
     }
-    scannedRootPrefixes.push(`${path.resolve(root.dir)}${path.sep}`);
+    scannedRootPrefixes.push(`${rootReal}${path.sep}`);
 
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const convId = entry.name;
-      const logPath = path.resolve(root.dir, convId, '.system_generated', 'logs', 'transcript.jsonl');
+      const logPath = path.resolve(rootReal, convId, '.system_generated', 'logs', 'transcript.jsonl');
+      if (!logPath.startsWith(`${rootReal}${path.sep}`)) continue;
+      let realLogPath;
       let st;
       try {
-        st = fs.statSync(logPath);
-        if (!st.isFile()) continue;
+        realLogPath = fs.realpathSync(logPath);
+        if (!realLogPath.startsWith(`${rootReal}${path.sep}`)) continue;
+        st = fs.statSync(realLogPath);
+        if (!st.isFile() || st.size > MAX_TRANSCRIPT_BYTES) continue;
       } catch {
         continue;
       }
 
-      seenPaths.add(logPath);
-      const cached = transcriptCache.get(logPath);
+      seenPaths.add(realLogPath);
+      const cached = transcriptCache.get(realLogPath);
       let parsed;
       if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.source === root.source) {
         parsed = cached;
+        transcriptCache.delete(realLogPath);
+        transcriptCache.set(realLogPath, parsed);
       } else {
         try {
-          const fresh = parseTranscriptFile(logPath, root.source, convId);
+          const fresh = parseTranscriptFile(realLogPath, root.source, convId);
           parsed = {
             ...fresh,
             mtimeMs: st.mtimeMs,
             size: st.size,
             source: root.source,
           };
-          transcriptCache.set(logPath, parsed);
+          transcriptCache.delete(realLogPath);
+          transcriptCache.set(realLogPath, parsed);
+          while (transcriptCache.size > MAX_TRANSCRIPT_CACHE_ENTRIES) {
+            const oldestKey = transcriptCache.keys().next().value;
+            transcriptCache.delete(oldestKey);
+          }
         } catch {
           continue;
         }
@@ -707,7 +722,8 @@ export function getConversationDetails(convKey, dataDir = null, { brainRoots = n
     if (!realLogPath.startsWith(`${rootReal}${path.sep}`)) {
       return { error: 'Conversation not found', steps: [] };
     }
-    if (!fs.statSync(realLogPath).isFile()) {
+    const st = fs.statSync(realLogPath);
+    if (!st.isFile() || st.size > MAX_TRANSCRIPT_BYTES) {
       return { error: 'Transcript not found', steps: [] };
     }
     raw = fs.readFileSync(realLogPath, 'utf8');
