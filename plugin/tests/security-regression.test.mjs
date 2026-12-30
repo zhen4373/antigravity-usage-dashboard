@@ -170,3 +170,29 @@ test('install.mjs refuses to install into source plugin directory and does not m
     fs.rmSync(tmpCwd, { recursive: true, force: true });
   }
 });
+
+test('install.mjs blocks symlinked paths targeting source plugin directory on install and uninstall', () => {
+  if (process.platform === 'win32') return;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-repo-symlink-'));
+  const repoLink = path.join(tmp, 'repo-link');
+  fs.symlinkSync(REPO_ROOT, repoLink);
+  try {
+    const installRes = spawnSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'install.mjs'), `--dir=${path.join(repoLink, 'plugin')}`, '--dry-run'],
+      { encoding: 'utf8' }
+    );
+    assert.notEqual(installRes.status, 0);
+    assert.match(installRes.stderr, /Refusing to install/i);
+
+    const uninstallRes = spawnSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'install.mjs'), `--dir=${path.join(repoLink, 'plugin')}`, '--uninstall', '--dry-run'],
+      { encoding: 'utf8' }
+    );
+    assert.notEqual(uninstallRes.status, 0);
+    assert.match(uninstallRes.stderr, /Refusing to uninstall/i);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

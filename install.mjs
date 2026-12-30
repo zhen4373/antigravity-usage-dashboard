@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -252,10 +253,26 @@ function writeInitialConfig(targetDir, opts) {
   if (opts.limit7d) next.rolling7dLimit = opts.limit7d;
 
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(cfgPath, `${JSON.stringify(next, null, 2)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
+  const tmpPath = path.join(dataDir, `config.json.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(next, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    fs.renameSync(tmpPath, cfgPath);
+    try {
+      fs.chmodSync(cfgPath, 0o600);
+    } catch {
+      // ignore on platforms without POSIX chmod
+    }
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // ignore cleanup errors
+    }
+    throw err;
+  }
   console.log(`Updated ${cfgPath}`);
 }
 
@@ -355,15 +372,37 @@ function verifyMcpHandshake(targetDir) {
   });
 }
 
+function canonicalPath(p) {
+  let cur = path.resolve(p);
+  const tail = [];
+  while (!fs.existsSync(cur)) {
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    tail.unshift(path.basename(cur));
+    cur = parent;
+  }
+  let base = cur;
+  try {
+    if (fs.existsSync(cur)) base = fs.realpathSync(cur);
+  } catch {
+    base = cur;
+  }
+  const full = tail.length ? path.join(base, ...tail) : base;
+  return process.platform === 'win32' ? full.toLowerCase() : full;
+}
+
 function assertUninstallTargetSafe(targetDir) {
   const resolved = path.resolve(targetDir);
-  const home = path.resolve(os.homedir());
-  const sourceResolved = path.resolve(SOURCE_PLUGIN_DIR);
+  const canonTarget = canonicalPath(resolved);
+  const canonHome = canonicalPath(os.homedir());
+  const canonSource = canonicalPath(SOURCE_PLUGIN_DIR);
+  const sep = path.sep;
   if (
-    resolved === home ||
-    path.dirname(resolved) === resolved ||
-    resolved === sourceResolved ||
-    sourceResolved.startsWith(`${resolved}${path.sep}`)
+    canonTarget === canonHome ||
+    path.dirname(canonTarget) === canonTarget ||
+    canonTarget === canonSource ||
+    canonTarget.startsWith(`${canonSource}${sep}`) ||
+    canonSource.startsWith(`${canonTarget}${sep}`)
   ) {
     throw new Error(`Refusing to uninstall from unsafe target directory: ${resolved}`);
   }
@@ -382,8 +421,10 @@ function assertUninstallTargetSafe(targetDir) {
 
 function handleUninstall(opts) {
   const targetDir = path.resolve(opts.dir);
-  if (targetDir === path.resolve(SOURCE_PLUGIN_DIR)) {
-    throw new Error(`Refusing to install directly into the repository source directory: ${targetDir}`);
+  const canonTarget = canonicalPath(targetDir);
+  const canonSource = canonicalPath(SOURCE_PLUGIN_DIR);
+  if (canonTarget === canonSource || canonTarget.startsWith(`${canonSource}${path.sep}`)) {
+    throw new Error(`Refusing to uninstall from the repository source directory: ${targetDir}`);
   }
   if (!fs.existsSync(targetDir)) {
     console.log(`Nothing to uninstall: ${targetDir} does not exist.`);
@@ -437,7 +478,9 @@ async function main() {
   }
 
   const targetDir = path.resolve(opts.dir);
-  if (targetDir === path.resolve(SOURCE_PLUGIN_DIR)) {
+  const canonTarget = canonicalPath(targetDir);
+  const canonSource = canonicalPath(SOURCE_PLUGIN_DIR);
+  if (canonTarget === canonSource || canonTarget.startsWith(`${canonSource}${path.sep}`)) {
     throw new Error(`Refusing to install directly into the repository source directory: ${targetDir}`);
   }
   const srcManifest = readJsonSafe(path.join(SOURCE_PLUGIN_DIR, 'plugin.json')) || {};
