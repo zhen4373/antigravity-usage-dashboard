@@ -2,14 +2,15 @@
 
 A **zero-token-cost, local-only** Model Usage Dashboard for **Antigravity**, packaged as an MCP App plugin. Instead of shipping pre-built binaries, this repository gives you a ready-to-use prompt ([`PROMPT.md`](./PROMPT.md)) so your Antigravity agent can build, configure, and verify the dashboard directly on your machine.
 
-> **Privacy & Zero Extra Token Cost**: All metrics are read directly from your local `transcript.jsonl` files on disk. Opening the dashboard, switching filters, and 15-second auto-refresh communicate only between the local iframe UI and your local Node.js MCP server—**no LLM API calls are ever made**.
+> **Privacy & Zero Extra Token Cost**: All metrics stay strictly on your machine. Live quota checks query only the local loopback Antigravity daemon (`~/.gemini/antigravity/daemon/*.json`) or the signed-in `agy` CLI (`agy usage --json`) with caching and 30-minute failure backoff, while detailed token analytics are parsed from local `transcript.jsonl` files. Opening the dashboard, switching filters, and 15-second auto-refresh communicate only between the local iframe UI and your local Node.js MCP server—**no LLM API calls are ever made**.
 
 ---
 
 ## What You Get
 
 - **Sidebar & Side-Pane Entrypoints**: Adds **Usage Dashboard** under **Plugins** in the left sidebar and in the side pane `+` menu.
-- **Rolling 5h & 7d Quota Estimation**: Color-coded progress bars, remaining percentage, used/limit counters, earliest-usage release countdown, `Include Cache` / `Exclude Cache` toggle, and customizable limits (`20M` / `100M` defaults).
+- **Live Account Quota Monitoring**: Displays real Antigravity `5-hour` and `Weekly` remaining percentages and exact reset countdowns per model group (`Gemini`, `Claude/GPT`), plan badge, and data source (`Local Daemon` / `agy CLI` / `Cached`), with 60-second caching, 30-minute CLI failure backoff, and configurable strategy in Settings.
+- **Rolling 5h & 7d Quota Estimation**: Color-coded progress bars, remaining percentage, used/limit counters, earliest-usage release countdown, `Include Cache` / `Exclude Cache` toggle, and customizable limits (`20M` / `100M` defaults) as a continuous local fallback.
 - **KPI Overview**: Total tokens, cache hit rate, new input tokens, output tokens (including thinking), active days, and tool call counts.
 - **Breakdowns & Trends**:
   - Per-model token distribution bars
@@ -65,6 +66,6 @@ A **zero-token-cost, local-only** Model Usage Dashboard for **Antigravity**, pac
 ## Disclaimer & License
 
 - **Unofficial Project**: This is an independent, community-created project and is **not** affiliated with, endorsed by, or sponsored by Google or the Antigravity team. All trademarks belong to their respective owners.
-- **No Warranty & Quota Estimates**: Both [`PROMPT.md`](./PROMPT.md) and any plugin generated from it are provided **"AS IS"**, without warranty of any kind. The rolling 5h/7d quota bars and token metrics are **local estimates** derived from `transcript.jsonl` and may differ from official metering or billing.
-- **Log Format Stability**: The generated dashboard reads `.system_generated/logs/transcript.jsonl`, an internal local log format that may change in future Antigravity updates.
+- **No Warranty & Quota Accuracy**: Both [`PROMPT.md`](./PROMPT.md) and any plugin generated from it are provided **"AS IS"**, without warranty of any kind. Live quota panels reflect data reported by the local Antigravity daemon or `agy` CLI (which may be unavailable when using a raw API key), while the rolling 5h/7d token bars remain **local estimates** derived from `transcript.jsonl`.
+- **Internal Format Stability**: The generated dashboard reads `.system_generated/logs/transcript.jsonl`, local daemon discovery files (`~/.gemini/antigravity/daemon/*.json`), and `agy usage --json` output, which may change in future Antigravity updates.
 - **License**: Released under the [MIT License](./LICENSE).
