@@ -12,7 +12,7 @@
 
 ## 專案功能與運作方式
 
-所有資料讀取與介面互動都在本機完成，由內嵌的前端介面（`plugin/app.html`）直接與本機 Node.js MCP Server（`plugin/server.mjs`）通訊：
+本外掛程式本身不發起任何外部網路請求，也不消耗額外 LLM API Token。內嵌的前端介面（`plugin/app.html`）僅與本機 Node.js MCP Server（`plugin/server.mjs`）通訊，由 Server 讀取本機 `transcript.jsonl` 並向本機 Antigravity daemon（`127.0.0.1`）或已登入的 `agy` CLI 查詢額度（daemon／CLI 本身仍可能與 Antigravity 伺服器同步最新額度）：
 
 - **官方即時額度監控（`plugin/antigravity-quota.mjs`）**：顯示各模型群組的 `5 小時` 與 `每週` 剩餘額度百分比、重置倒數時間與帳號方案資訊。
   - 預設採用 `daemon-first` 查詢策略：優先讀取 `~/.gemini/antigravity/daemon/*.json` 並透過 loopback（`127.0.0.1`）Connect-RPC 呼叫 `RetrieveUserQuotaSummary` 與 `GetUserStatus`；若無運作中的 daemon，則回退至已登入的 `agy` CLI（`>= 1.5.22` 使用 `agy usage --json`，`1.1.11..1.5.21` 使用 print mode）。
@@ -26,7 +26,7 @@
   - `open_usage_dashboard` — 在 Antigravity 左側邊欄（`global`）與側邊面板（`aux_pane`）開啟儀表板
   - `get_usage_data` — 取得篩選後的本機對話用量統計（僅限 App 內部呼叫）
   - `get_live_quota` — 獨立取得官方即時額度（僅限 App 內部呼叫）
-  - `save_quota_config` — 將上限、門檻、語言、顯示偏好與即時額度設定寫入 `.data/config.json`（僅限 App 內部呼叫）
+  - `save_quota_config` — 將上限、門檻、語言、檢視模式（`card`/`list`）、隱私模式與即時額度設定寫入 `.data/config.json`（僅限 App 內部呼叫）
   - `get_conversation_details` — 取得單一對話各步驟的 Token 與工具明細（僅限 App 內部呼叫）
 
 ---
@@ -37,6 +37,7 @@
 
 - **Antigravity**（桌面 App 及／或 `agy` CLI）
 - **Node.js** `>= 20`（建議 `v22+`）與 `npm`
+- **Git**（終端機單行安裝必要；若使用 Antigravity 代理安裝則可透過 tarball 回退，非強制）
 
 ### 方式一：透過 Antigravity 代理安裝
 
@@ -90,6 +91,24 @@ $tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git 
 
 ---
 
+## 解除安裝
+
+**macOS / Linux**（預設保留 `.data/` 設定；加上 `--purge-data` 可一併刪除）：
+
+```bash
+tmp=$(mktemp -d) && git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" --uninstall && rm -rf "$tmp"
+```
+
+**Windows（PowerShell）：**
+
+```powershell
+$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs" --uninstall; Remove-Item -Recurse -Force $tmp
+```
+
+若想直接手動完整移除，也可直接刪除 `~/.gemini/config/plugins/usage-dashboard`（Windows 為 `%USERPROFILE%\.gemini\config\plugins\usage-dashboard`）並重新載入 Antigravity。
+
+---
+
 ## 本機開發與測試
 
 ```bash
@@ -103,17 +122,7 @@ node scripts/ci-smoke.mjs   # 執行端對端安裝、升級與解除安裝煙�
 
 預設情況下，`install.mjs` 會直接複製預先編譯好的 `plugin/app.html` 並執行 `npm ci --omit=dev --ignore-scripts`，安裝端不需要 `esbuild`。如需於安裝時在本機重新編譯，請加上 `--rebuild`。
 
-### 專案目錄結構
-
-- [`install.mjs`](./install.mjs) — 跨平台安裝、升級、解除安裝與 MCP 握手驗證腳本
-- [`plugin/server.mjs`](./plugin/server.mjs) — MCP stdio Server，註冊 UI 資源與 5 個工具
-- [`plugin/usage-store.mjs`](./plugin/usage-store.mjs) — 本機 `transcript.jsonl` 掃描、mtime/size 快取與設定管理
-- [`plugin/antigravity-quota.mjs`](./plugin/antigravity-quota.mjs) — 本機 daemon Connect-RPC 客戶端與 `agy` CLI 回退邏輯
-- [`plugin/src/`](./plugin/src/) 與 [`plugin/build-ui.mjs`](./plugin/build-ui.mjs) — 前端原始碼（`app.js`、`app.css`、`ui-logic.mjs`）與產生 `plugin/app.html` 的 `esbuild` 打包腳本
-- [`plugin/tests/`](./plugin/tests/) — 自動化測試套件與測試用 transcript fixtures
-- [`scripts/ci-smoke.mjs`](./scripts/ci-smoke.mjs) — CI 使用的端對端安裝煙霧測試
-- [`PROMPT.md`](./PROMPT.md) — 供 Antigravity 代理使用的引導式安裝／升級指令
-- [`CHANGELOG.md`](./CHANGELOG.md)、[`SECURITY.md`](./SECURITY.md)、[`CONTRIBUTING.md`](./CONTRIBUTING.md)
+專案目錄結構與貢獻規範請見 [`CONTRIBUTING.md`](./CONTRIBUTING.md)，版本紀錄見 [`CHANGELOG.md`](./CHANGELOG.md)，安全政策見 [`SECURITY.md`](./SECURITY.md)。
 
 ---
 

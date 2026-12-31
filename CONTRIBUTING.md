@@ -2,6 +2,18 @@
 
 Thank you for your interest in improving **Antigravity Usage Dashboard**!
 
+## Repository Layout
+
+- [`install.mjs`](./install.mjs) — Cross-platform installer, updater, uninstaller, and MCP handshake verifier
+- [`plugin/server.mjs`](./plugin/server.mjs) — MCP stdio server registering the UI resource and 5 tools
+- [`plugin/usage-store.mjs`](./plugin/usage-store.mjs) — Local `transcript.jsonl` scanner, mtime/size cache, and config storage
+- [`plugin/antigravity-quota.mjs`](./plugin/antigravity-quota.mjs) — Local daemon Connect-RPC client and `agy` CLI fallback
+- [`plugin/src/`](./plugin/src/) & [`plugin/build-ui.mjs`](./plugin/build-ui.mjs) — Frontend source (`app.js`, `app.css`, `ui-logic.mjs`) and `esbuild` bundler producing `plugin/app.html`
+- [`plugin/tests/`](./plugin/tests/) — Automated test suite and transcript fixtures
+- [`scripts/ci-smoke.mjs`](./scripts/ci-smoke.mjs) — End-to-end installer smoke test run in CI
+- [`PROMPT.md`](./PROMPT.md) — Guided install/upgrade prompt for Antigravity agents
+- [`CHANGELOG.md`](./CHANGELOG.md), [`SECURITY.md`](./SECURITY.md)
+
 ## Guidelines
 
 1. **Preserve Core Guarantees**: Any changes to [`plugin/`](./plugin/), [`install.mjs`](./install.mjs), or [`PROMPT.md`](./PROMPT.md) must maintain:

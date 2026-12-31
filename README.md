@@ -12,7 +12,7 @@ A local-only MCP App plugin for **Antigravity** that monitors live account quota
 
 ## What It Does
 
-Everything runs locally on your machine between the embedded dashboard UI (`plugin/app.html`) and a local Node.js MCP server (`plugin/server.mjs`):
+The plugin itself makes no outbound network requests and zero extra LLM API calls. The embedded dashboard UI (`plugin/app.html`) communicates only with your local Node.js MCP server (`plugin/server.mjs`), which reads local `transcript.jsonl` files and queries your local Antigravity daemon (`127.0.0.1`) or signed-in `agy` CLI for account quota (the daemon/CLI themselves may contact Antigravity's backend to refresh quota):
 
 - **Live Account Quota (`plugin/antigravity-quota.mjs`)**: Displays `5-hour` and `Weekly` remaining quota percentages, reset countdowns per model group, and account plan info.
   - Uses a `daemon-first` fallback chain by default: first queries active local Antigravity daemon discovery files (`~/.gemini/antigravity/daemon/*.json`) over loopback (`127.0.0.1`) via Connect-RPC (`RetrieveUserQuotaSummary`, `GetUserStatus`), then falls back to the signed-in `agy` CLI (`agy usage --json` on `>= 1.5.22`, print mode on `1.1.11..1.5.21`).
@@ -26,7 +26,7 @@ Everything runs locally on your machine between the embedded dashboard UI (`plug
   - `open_usage_dashboard` — opens the dashboard UI in Antigravity's left sidebar (`global`) and side pane (`aux_pane`)
   - `get_usage_data` — returns filtered transcript analytics (app-only)
   - `get_live_quota` — fetches live account quota independently (app-only)
-  - `save_quota_config` — persists limits, thresholds, language, theme/view preferences, and live quota settings to `.data/config.json` (app-only)
+  - `save_quota_config` — persists limits, thresholds, language, view mode (`card`/`list`), privacy mode, and live quota settings to `.data/config.json` (app-only)
   - `get_conversation_details` — returns per-step token and tool details for a conversation (app-only)
 
 ---
@@ -37,6 +37,7 @@ Everything runs locally on your machine between the embedded dashboard UI (`plug
 
 - **Antigravity** (Desktop App and/or `agy` CLI)
 - **Node.js** `>= 20` (recommended `v22+`) and `npm`
+- **Git** (required for the terminal one-liner; optional for Agent install, which supports tarball fallback)
 
 ### Option 1: Install via Antigravity Agent
 
@@ -90,6 +91,24 @@ After `install.mjs` completes and verifies the MCP handshake:
 
 ---
 
+## Uninstall
+
+**macOS / Linux** (preserves `.data/` settings; add `--purge-data` to delete everything):
+
+```bash
+tmp=$(mktemp -d) && git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" --uninstall && rm -rf "$tmp"
+```
+
+**Windows (PowerShell):**
+
+```powershell
+$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs" --uninstall; Remove-Item -Recurse -Force $tmp
+```
+
+Alternatively, to remove the plugin and all its data manually, delete `~/.gemini/config/plugins/usage-dashboard` (or `%USERPROFILE%\.gemini\config\plugins\usage-dashboard` on Windows) and reload Antigravity.
+
+---
+
 ## Development & Testing
 
 ```bash
@@ -103,17 +122,7 @@ node scripts/ci-smoke.mjs   # End-to-end install, upgrade, and uninstall smoke t
 
 By default, `install.mjs` installs the pre-built `plugin/app.html` with `npm ci --omit=dev --ignore-scripts` so end users do not need `esbuild`. Pass `--rebuild` to build `app.html` locally during installation.
 
-### Repository Layout
-
-- [`install.mjs`](./install.mjs) — Cross-platform installer, updater, uninstaller, and MCP handshake verifier
-- [`plugin/server.mjs`](./plugin/server.mjs) — MCP stdio server registering the UI resource and 5 tools
-- [`plugin/usage-store.mjs`](./plugin/usage-store.mjs) — Local `transcript.jsonl` scanner, mtime/size cache, and config storage
-- [`plugin/antigravity-quota.mjs`](./plugin/antigravity-quota.mjs) — Local daemon Connect-RPC client and `agy` CLI fallback
-- [`plugin/src/`](./plugin/src/) & [`plugin/build-ui.mjs`](./plugin/build-ui.mjs) — Frontend source (`app.js`, `app.css`, `ui-logic.mjs`) and `esbuild` bundler producing `plugin/app.html`
-- [`plugin/tests/`](./plugin/tests/) — Automated test suite and transcript fixtures
-- [`scripts/ci-smoke.mjs`](./scripts/ci-smoke.mjs) — End-to-end installer smoke test run in CI
-- [`PROMPT.md`](./PROMPT.md) — Guided install/upgrade prompt for Antigravity agents
-- [`CHANGELOG.md`](./CHANGELOG.md), [`SECURITY.md`](./SECURITY.md), [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the repository layout and contribution guidelines, [`CHANGELOG.md`](./CHANGELOG.md) for release history, and [`SECURITY.md`](./SECURITY.md) for security policy.
 
 ---
 
