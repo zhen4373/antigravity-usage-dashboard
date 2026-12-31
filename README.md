@@ -30,28 +30,26 @@ All plugin source files, unit & MCP integration tests, a reproducible single-fil
 Open a chat in Antigravity and paste either:
 
 ```text
-Install https://github.com/zhen4373/antigravity-usage-dashboard (release v1.2.0)
+Install https://github.com/zhen4373/antigravity-usage-dashboard
 ```
 
-or copy [`PROMPT.md`](./PROMPT.md) for guided language selection on fresh installs and settings-preserving upgrade confirmation. Your agent will download the pinned release, run `node install.mjs`, verify the MCP handshake, and give you a one-click link to enable the plugin.
+or copy [`PROMPT.md`](./PROMPT.md) for guided language selection on fresh installs and settings-preserving upgrade confirmation. Your agent will download the repository, run `node install.mjs`, verify the MCP handshake, and give you a one-click link to enable the plugin.
 
-### Option 2: One-Line Terminal Install / Upgrade (Pinned Release `v1.2.0`)
+### Option 2: One-Line Terminal Install / Upgrade
 
 **macOS / Linux:**
 
 ```bash
-tmp=$(mktemp -d) && git clone --depth 1 --branch v1.2.0 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" && rm -rf "$tmp"
+tmp=$(mktemp -d) && git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" && rm -rf "$tmp"
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 --branch v1.2.0 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs"; Remove-Item -Recurse -Force $tmp
+$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs"; Remove-Item -Recurse -Force $tmp
 ```
 
-> **Upgrading**: Re-run the command with the latest release tag to upgrade in place—`install.mjs` automatically preserves your `.data/` settings and cache. Pass `--force-config` only if you want CLI flags (`--lang`, `--strategy`, `--limit-*`) to overwrite an existing `.data/config.json`.
->
-> Want the bleeding-edge development branch instead of a pinned release? Omit `--branch v1.2.0`.
+> **Upgrading**: Re-run the same command to upgrade in place—`install.mjs` automatically preserves your `.data/` settings and cache. Pass `--force-config` only if you want CLI flags (`--lang`, `--strategy`, `--limit-*`) to overwrite an existing `.data/config.json`.
 
 #### Installer Options (`node install.mjs --help`)
 

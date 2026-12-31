@@ -30,28 +30,26 @@
 在 Antigravity 對話中貼上以下任一指令：
 
 ```text
-安裝 https://github.com/zhen4373/antigravity-usage-dashboard (release v1.2.0)
+安裝 https://github.com/zhen4373/antigravity-usage-dashboard
 ```
 
-或複製 [`PROMPT.md`](./PROMPT.md) 內容，由代理引導首次安裝語言選擇或升級確認（升級預設保留 `.data/` 設定）。代理會下載指定 release、執行 `node install.mjs`、驗證 MCP 握手流程，並提供一鍵連結啟用外掛。
+或複製 [`PROMPT.md`](./PROMPT.md) 內容，由代理引導首次安裝語言選擇或升級確認（升級預設保留 `.data/` 設定）。代理會下載此專案、執行 `node install.mjs`、驗證 MCP 握手流程，並提供一鍵連結啟用外掛。
 
-### 方式二：終端機單行安裝／升級（指定 Release `v1.2.0`）
+### 方式二：終端機單行安裝／升級
 
 **macOS / Linux：**
 
 ```bash
-tmp=$(mktemp -d) && git clone --depth 1 --branch v1.2.0 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" --lang=zh-TW && rm -rf "$tmp"
+tmp=$(mktemp -d) && git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git "$tmp" && node "$tmp/install.mjs" --lang=zh-TW && rm -rf "$tmp"
 ```
 
 **Windows（PowerShell）：**
 
 ```powershell
-$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 --branch v1.2.0 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs" --lang=zh-TW; Remove-Item -Recurse -Force $tmp
+$tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs" --lang=zh-TW; Remove-Item -Recurse -Force $tmp
 ```
 
-> **升級說明**：使用最新 release tag 重新執行相同指令即可原地升級——`install.mjs` 會自動保留原有的 `.data/` 設定與快取。僅在您希望以命令列參數（如 `--lang`、`--strategy`）覆寫現有 `.data/config.json` 時，才需額外加上 `--force-config`。
->
-> 若想測試 `main` 最新開發版本，移除 `--branch v1.2.0` 即可。
+> **升級說明**：重新執行相同指令即可原地升級——`install.mjs` 會自動保留原有的 `.data/` 設定與快取。僅在您希望以命令列參數（如 `--lang`、`--strategy`）覆寫現有 `.data/config.json` 時，才需額外加上 `--force-config`。
 
 #### 安裝程式選項（`node install.mjs --help`）
 
