@@ -1,41 +1,54 @@
-# Antigravity Usage Dashboard（Antigravity 用量監控儀表板）
+# Antigravity Usage Dashboard
 
 [English](./README.md) | [繁體中文](./README.zh-TW.md)
 
-專為 **Antigravity** 打造的**零額外 Token 消耗、純本機執行**的模型用量分析與官方即時額度監控儀表板，打包為即裝即用的 MCP App 外掛。
-
-完整原始碼、單元與 MCP 整合測試、可重現的單一檔案 UI 打包（`plugin/app.html`），以及跨平台 Node.js 安裝程式（`install.mjs`）皆包含在此儲存庫中——您可以親自執行或交給 Antigravity 代理於數秒內完成安裝與升級。
-
-> **隱私與零額外 Token 消耗**：所有資料嚴格保留在本機。官方即時額度僅連線本機迴環位址（`127.0.0.1`）的 Antigravity Daemon（`~/.gemini/antigravity/daemon/*.json`）或已登入的 `agy` CLI（`agy usage --json`），具備 60 秒快取與 30 分鐘失敗冷卻機制；詳細 Token 統計則直接解析本機 `transcript.jsonl`（並以檔案修改時間與大小做快取）。開啟儀表板、切換篩選、匯出 CSV／JSON 與每 15 秒自動更新均僅在本機 iframe 與本機 Node.js MCP 伺服器間通訊，**絕不發出任何 LLM API 請求**。
-
----
-
-## 介面預覽
+專為 **Antigravity** 打造的本機 MCP App 外掛程式，用來即時監控帳號剩餘額度並分析本機對話的 Token 用量，全程不呼叫任何外部 LLM API、零額外 Token 消耗。
 
 | 深色主題（Dark Theme） | 淺色主題（Light Theme） |
 | :---: | :---: |
-| ![Antigravity Usage Dashboard — 深色主題](./docs/screenshots/dashboard-dark.png) | ![Antigravity Usage Dashboard — 淺色主題](./docs/screenshots/dashboard-light.png) |
+| ![Antigravity Usage Dashboard — Dark Theme](./docs/screenshots/dashboard-dark.png) | ![Antigravity Usage Dashboard — Light Theme](./docs/screenshots/dashboard-light.png) |
 
 ---
 
-## 10 秒快速安裝
+## 專案功能與運作方式
+
+所有資料讀取與介面互動都在本機完成，由內嵌的前端介面（`plugin/app.html`）直接與本機 Node.js MCP Server（`plugin/server.mjs`）通訊：
+
+- **官方即時額度監控（`plugin/antigravity-quota.mjs`）**：顯示各模型群組的 `5 小時` 與 `每週` 剩餘額度百分比、重置倒數時間與帳號方案資訊。
+  - 預設採用 `daemon-first` 查詢策略：優先讀取 `~/.gemini/antigravity/daemon/*.json` 並透過 loopback（`127.0.0.1`）Connect-RPC 呼叫 `RetrieveUserQuotaSummary` 與 `GetUserStatus`；若無運作中的 daemon，則回退至已登入的 `agy` CLI（`>= 1.5.22` 使用 `agy usage --json`，`1.1.11..1.5.21` 使用 print mode）。
+  - 與對話紀錄掃描獨立執行；成功結果快取 60 秒、CLI 驗證或讀取失敗時退避 30 分鐘（手動重新整理冷卻 60 秒），刷新失敗時保留上次成功資料作為過期快取顯示。
+- **本機對話紀錄分析（`plugin/usage-store.mjs`）**：掃描 `~/.gemini/antigravity/brain`（`App`）與 `~/.gemini/antigravity-cli/brain`（`CLI`）底下的 `transcript.jsonl`，並依檔案 mtime 與大小進行快取。
+  - **總覽指標與圖表**：總 Token 數、快取命中率、新輸入 Token、輸出 Token、活躍天數、工具呼叫次數、各模型佔比（`Card` / `List` 檢視）、每日堆疊長條圖與前 12 大常用工具。
+  - **滾動 5 小時與 7 天用量估算**：固定彙總 `App` 與 `CLI` 全部來源，提供進度條、最早用量釋放倒數、`含快取`／`不含快取` 切換，以及可自訂上限（預設 `20M` / `100M`）。
+  - **對話明細與匯出**：支援依來源（`All` / `App` / `CLI`）與時間範圍（`5h` / `24h` / `7d` / `30d` / `All` / `Custom`）篩選、搜尋／排序／分頁（`25` / `50` / `100` 筆）、單一對話逐步驟明細彈窗，以及 CSV／JSON 匯出（具備公式注入防護並遵循隱私模式）。
+  - **格式診斷與使用體驗**：當 `transcript.jsonl` 格式變動導致無法讀取 Token 欄位時顯示明確警告；支援深淺色主題、隱私模式、鍵盤快捷鍵（`/` 搜尋、`r` 重新整理、`Esc` 關閉視窗）與三語介面（`en`、`zh-TW`、`zh-CN`）。
+- **MCP Server（`plugin/server.mjs`）**：提供單檔 UI 資源（`ui://usage-dashboard/app.html`）與 5 個 stdio 工具：
+  - `open_usage_dashboard` — 在 Antigravity 左側邊欄（`global`）與側邊面板（`aux_pane`）開啟儀表板
+  - `get_usage_data` — 取得篩選後的本機對話用量統計（僅限 App 內部呼叫）
+  - `get_live_quota` — 獨立取得官方即時額度（僅限 App 內部呼叫）
+  - `save_quota_config` — 將上限、門檻、語言、顯示偏好與即時額度設定寫入 `.data/config.json`（僅限 App 內部呼叫）
+  - `get_conversation_details` — 取得單一對話各步驟的 Token 與工具明細（僅限 App 內部呼叫）
+
+---
+
+## 安裝與升級
 
 ### 事前準備
 
 - **Antigravity**（桌面 App 及／或 `agy` CLI）
-- **Node.js** `v20+`（建議 `v22+`）與 `npm`
+- **Node.js** `>= 20`（建議 `v22+`）與 `npm`
 
-### 方式一：交給 Antigravity 代理自動安裝（推薦）
+### 方式一：透過 Antigravity 代理安裝
 
-在 Antigravity 對話中貼上以下任一指令：
+在 Antigravity 對話中貼上：
 
 ```text
 安裝 https://github.com/zhen4373/antigravity-usage-dashboard
 ```
 
-或複製 [`PROMPT.md`](./PROMPT.md) 內容，由代理引導首次安裝語言選擇或升級確認（升級預設保留 `.data/` 設定）。代理會下載此專案、執行 `node install.mjs`、驗證 MCP 握手流程，並提供一鍵連結啟用外掛。
+或貼上 [`PROMPT.md`](./PROMPT.md) 的內容，由代理引導首次安裝語言選擇與升級前確認。
 
-### 方式二：終端機單行安裝／升級
+### 方式二：透過終端機安裝
 
 **macOS / Linux：**
 
@@ -49,85 +62,70 @@ tmp=$(mktemp -d) && git clone --depth 1 https://github.com/zhen4373/antigravity-
 $tmp = Join-Path $env:TEMP ("ag-usage-" + [guid]::NewGuid().ToString("N")); git clone --depth 1 https://github.com/zhen4373/antigravity-usage-dashboard.git $tmp; node "$tmp\install.mjs" --lang=zh-TW; Remove-Item -Recurse -Force $tmp
 ```
 
-> **升級說明**：重新執行相同指令即可原地升級——`install.mjs` 會自動保留原有的 `.data/` 設定與快取。僅在您希望以命令列參數（如 `--lang`、`--strategy`）覆寫現有 `.data/config.json` 時，才需額外加上 `--force-config`。
+日後隨時重新執行相同指令即可原地升級。`install.mjs` 預設會保留 `.data/` 內的設定與快取；僅在希望以 CLI 參數覆寫 `.data/config.json` 時才需加上 `--force-config`。
 
-#### 安裝程式選項（`node install.mjs --help`）
+### 在 Antigravity 中啟用
 
-| 參數 | 預設值 | 說明 |
+待 `install.mjs` 執行完畢並通過 MCP 握手驗證後：
+
+1. 前往 **Customizations / MCP Servers** 啟用或重新啟動 `usage-dashboard_dashboard`（首次安裝請重新載入視窗）。
+2. 從左側邊欄 **Plugins**（或側邊面板 `+` 選單）點擊 **Usage Dashboard** 開啟。
+
+### 安裝程式選項（`node install.mjs --help`）
+
+| 選項 | 預設值 | 說明 |
 | :--- | :--- | :--- |
 | `--dir=<path>` | `~/.gemini/config/plugins/usage-dashboard` | 自訂安裝路徑 |
 | `--lang=<code>` | `en` | 初始介面語言（`en`、`zh-TW`、`zh-CN`） |
-| `--strategy=<mode>` | `daemon-first` | 官方即時額度查詢策略（`daemon-first`、`cli-first`、`daemon-only`、`cli-only`、`disabled`） |
-| `--limit-5h=<M>` | `20` | 預設每 5 小時滾動視窗上限（百萬 Token） |
-| `--limit-7d=<M>` | `100` | 預設每週（7 天）滾動視窗上限（百萬 Token） |
-| `--rebuild` | `false` | 安裝開發相依並使用 `esbuild` 於本機重新編譯 `app.html` |
+| `--strategy=<mode>` | `daemon-first` | 即時額度查詢策略（`daemon-first`、`cli-first`、`daemon-only`、`cli-only`、`disabled`） |
+| `--limit-5h=<M>` | `20` | 預設滾動 5 小時 Token 上限（百萬） |
+| `--limit-7d=<M>` | `100` | 預設滾動 7 天 Token 上限（百萬） |
+| `--force-config` | `false` | 即使 `.data/config.json` 已存在，仍套用 `--lang`/`--strategy`/`--limit-*` |
+| `--rebuild` | `false` | 安裝 devDependencies 並透過 `esbuild` 從 `src/` 重新編譯 `app.html` |
 | `--node-cmd=<path>` | `process.execPath` | 寫入 `mcp_config.json` 的 Node 執行檔路徑 |
-| `--force-config` | `false` | 強制以 CLI 參數覆寫既有的 `.data/config.json` |
-| `--uninstall` | `false` | 移除外掛程式檔案（預設保留 `.data/`；加上 `--purge-data` 一併刪除） |
-| `--dry-run` | `false` | 僅預覽執行步驟與 `mcp_config.json`，不修改磁碟 |
-
-### 啟用並開啟儀表板
-
-待 `install.mjs` 顯示 **Verified MCP server** 後：
-
-1. 在 Antigravity 的 **Customizations / MCP Servers** 中啟用或重新啟動 `usage-dashboard_dashboard`（首次安裝請重新載入視窗）。
-2. 於左側欄 **Plugins** 下方點擊 **Usage Dashboard**（或從側邊面板 `+` 選單開啟）。
+| `--skip-verify` | `false` | 略過安裝後的 MCP stdio 握手檢查 |
+| `--dry-run` | `false` | 僅預覽執行動作，不修改磁碟檔案 |
+| `--uninstall` | `false` | 移除已安裝的外掛程式檔案（預設保留 `.data/`） |
+| `--purge-data` | `false` | 搭配 `--uninstall` 一併刪除 `.data/` 設定與快取 |
 
 ---
 
-## 核心功能
-
-- **側邊欄與側邊面板入口**：於左側欄 **Plugins** 與側邊面板 `+` 選單提供 **Usage Dashboard** 快速入口。
-- **獨立非阻塞的官方即時額度監控**：即時顯示各模型群組（`Gemini`、`Claude/GPT`）的 `5 小時` 與 `每週` 剩餘百分比、精確重設倒數、方案徽章與資料來源（`Local Daemon` / `agy CLI` / `快取` / `暫存舊值`）。即時額度透過獨立 MCP 工具（`get_live_quota`）查詢，不會阻塞本機用量圖表顯示。
-- **每 5 小時／每週滾動視窗本機估算**：固定彙總全部本機來源（`App` + `CLI`），即使下方詳細分析切換為單一來源，帳戶剩餘額度估算依然準確。支援含／不含快取切換、最早用量釋放倒數與自訂上限。
-- **增量更新與深淺雙主題**：以檔案修改時間／大小快取 `transcript.jsonl` 解析結果，15 秒自動更新採增量重繪，不會關閉進行中的設定／對話明細視窗、不會遺失輸入與捲動位置，也不會打斷中文輸入法組字；完整適配深色與淺色主題。
-- **詳細分析與格式相容提示**：
-  - KPI 總覽（總 Token、快取命中率、新輸入、輸出與思考量、活躍天數、工具呼叫數）
-  - 各模型與模型群組分布（卡片／列表視圖）
-  - 互動式每日堆疊長條圖（含懸停提示與 Cache Read 切換）
-  - 前 12 大常用工具排行
-  - **格式相容提示**：若 Antigravity 日誌格式異動導致缺少 Token 欄位或無法辨識事件，介面將明確顯示警告橫幅，而非靜默顯示 `0`
-- **彈性篩選、分頁、匯出與鍵盤操作**：
-  - 來源篩選（`全部來源` / `App` / `CLI`）與時間區間（`5 小時` / `24 小時` / `7 天` / `30 天` / `全部` / `自訂日期範圍`）
-  - 可搜尋、可排序、支援分頁（`25` / `50` / `100` 筆）的對話明細表與單一對話步驟詳情視窗
-  - **匯出 CSV／JSON**（防試算表公式注入，並遵循**隱私模式**遮罩對話標題）
-  - 鍵盤快捷鍵：`/` 聚焦搜尋框、`r` 重新整理、`Esc` 關閉彈窗、`Enter`/`Space` 排序欄位與開啟明細
-  - **隱私模式**、警告／危險閾值驗證（強制危險閾值低於警告閾值），支援繁體中文、English 與簡體中文
-
----
-
-## 本機開發與驗證
+## 本機開發與測試
 
 ```bash
 cd plugin
 npm ci
-npm test          # 執行單元、安全回歸、UI 邏輯與 MCP 伺服器整合測試
-npm run build     # 由 src/ 重新編譯單一檔案 app.html
+npm test          # 執行單元、安全性、UI 邏輯、對比度與 MCP Server 整合測試
+npm run build     # 從 plugin/src/ 重新打包單檔 plugin/app.html
 cd ..
-node scripts/ci-smoke.mjs
+node scripts/ci-smoke.mjs   # 執行端對端安裝、升級與解除安裝煙霧測試
 ```
 
+預設情況下，`install.mjs` 會直接複製預先編譯好的 `plugin/app.html` 並執行 `npm ci --omit=dev --ignore-scripts`，安裝端不需要 `esbuild`。如需於安裝時在本機重新編譯，請加上 `--rebuild`。
+
+### 專案目錄結構
+
+- [`install.mjs`](./install.mjs) — 跨平台安裝、升級、解除安裝與 MCP 握手驗證腳本
+- [`plugin/server.mjs`](./plugin/server.mjs) — MCP stdio Server，註冊 UI 資源與 5 個工具
+- [`plugin/usage-store.mjs`](./plugin/usage-store.mjs) — 本機 `transcript.jsonl` 掃描、mtime/size 快取與設定管理
+- [`plugin/antigravity-quota.mjs`](./plugin/antigravity-quota.mjs) — 本機 daemon Connect-RPC 客戶端與 `agy` CLI 回退邏輯
+- [`plugin/src/`](./plugin/src/) 與 [`plugin/build-ui.mjs`](./plugin/build-ui.mjs) — 前端原始碼（`app.js`、`app.css`、`ui-logic.mjs`）與產生 `plugin/app.html` 的 `esbuild` 打包腳本
+- [`plugin/tests/`](./plugin/tests/) — 自動化測試套件與測試用 transcript fixtures
+- [`scripts/ci-smoke.mjs`](./scripts/ci-smoke.mjs) — CI 使用的端對端安裝煙霧測試
+- [`PROMPT.md`](./PROMPT.md) — 供 Antigravity 代理使用的引導式安裝／升級指令
+- [`CHANGELOG.md`](./CHANGELOG.md)、[`SECURITY.md`](./SECURITY.md)、[`CONTRIBUTING.md`](./CONTRIBUTING.md)
+
 ---
 
-## 疑難排解
+## 常見問題
 
-- **官方即時額度顯示無法偵測或未登入**：請保持 Antigravity 桌面 App 執行中（確保 `~/.gemini/antigravity/daemon/*.json` 存在），或於終端機先完成 `agy` 登入，再點擊**立即查詢**（需等待 60 秒 CLI 冷卻）。您亦可於**設定**中切換策略或停用即時額度查詢。
-- **使用原生 Gemini API Key**：官方帳戶額度僅適用於已登入的個人／企業帳號，不支援原生 API Key；下方本機 `transcript.jsonl` 估算與所有分析圖表仍可正常使用。
-- **安裝或升級後未出現入口**：請在 **Customizations / MCP Servers** 重新啟動 `usage-dashboard_dashboard` 並重新載入 Antigravity 視窗。
-
----
-
-## 相關文件
-
-- [`CHANGELOG.md`](./CHANGELOG.md) — 版本更新紀錄
-- [`SECURITY.md`](./SECURITY.md) — 資安架構與漏洞通報政策
-- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — 貢獻與安全開發準則
-- [`PROMPT.md`](./PROMPT.md) — 給 Antigravity 代理使用的安裝／升級提示詞
+- **即時額度顯示不可用或「Not signed in」**：請確認 Antigravity 桌面 App 正在執行（讓 `~/.gemini/antigravity/daemon/*.json` 處於啟用狀態），或在終端機先登入 `agy`，之後點擊 **Check Now**；也可在 **Settings** 切換查詢策略或停用即時額度查詢。
+- **使用純 Gemini API Key**：官方額度資料僅提供給已登入的 Antigravity 帳號；本機 `transcript.jsonl` 統計與滾動 5 小時／7 天估算仍可正常使用。
+- **安裝後側邊欄沒有出現儀表板**：請在 **Customizations / MCP Servers** 重新啟動 `usage-dashboard_dashboard` 並重新載入 Antigravity 視窗。
+- **macOS 上使用 `nvm` / `fnm` / Homebrew**：`install.mjs` 會自動將 `process.execPath` 寫入 `mcp_config.json`，讓 GUI 啟動的 Antigravity 不必依賴 shell `PATH` 也能找到 `node`。僅在您刻意要透過 `PATH` 尋找時才需傳入 `--node-cmd=node`。
 
 ---
 
 ## 免責聲明
 
-- **非官方專案**：本專案為獨立社群開發工具，與 Google 或 Antigravity 官方團隊無關，亦未獲其背書或贊助。
-- **無擔保與準確度說明**：本專案依「現狀（AS IS）」提供。官方即時額度反映本機 Antigravity Daemon 或 `agy` CLI 回報數值，滾動 5h／7d 進度條則為依據本機 `transcript.jsonl` 推算之估算值。
-- **內部格式相容性**：本工具讀取 `.system_generated/logs/transcript.jsonl`、本機 Daemon 探索檔與 `agy usage --json` 輸出，未來 Antigravity 更新可能調整格式；若讀不到 Token 欄位，儀表板將主動顯示格式相容警告。
+本專案為非官方社群作品，與 Google 或 Antigravity 團隊無任何關聯或背書，依「現況（AS IS）」提供且不附帶任何擔保。即時額度面板顯示的是本機 Antigravity daemon 或 `agy` CLI 回報的資料，而滾動 5 小時／7 天 Token 進度條則是根據 `transcript.jsonl` 推算的本機估計值。由於 Antigravity 未來更新可能會更動內部紀錄或 daemon 格式，若無法解析 Token 欄位，儀表板會顯示格式相容性警告。
