@@ -4,9 +4,22 @@
 
 A local-only MCP App plugin for **Antigravity** that monitors live account quota and analyzes local conversation token usage with zero extra LLM API calls.
 
-| Dark Theme | Light Theme |
-| :---: | :---: |
-| ![Antigravity Usage Dashboard — Dark Theme](./docs/screenshots/dashboard-dark.png) | ![Antigravity Usage Dashboard — Light Theme](./docs/screenshots/dashboard-light.png) |
+![Antigravity Usage Dashboard overview in Dark Theme showing live account quota buckets, rolling 5-hour and 7-day token estimations, and 7-day KPI summary cards](./docs/screenshots/dashboard-dark.png)
+
+*Screenshots use synthetic demo data.*
+
+<details>
+<summary>More screenshots (Model Distribution, Daily Trend, Top Tools &amp; Light Theme)</summary>
+
+<br />
+
+![Antigravity Usage Dashboard analytics view in Dark Theme showing model usage distribution across Gemini, Claude, and OpenAI, a 7-day stacked daily token trend chart, and top 12 tools](./docs/screenshots/dashboard-analytics-dark.png)
+
+<br />
+
+![Antigravity Usage Dashboard overview in Light Theme showing live account quota buckets, rolling 5-hour and 7-day token estimations, and 7-day KPI summary cards](./docs/screenshots/dashboard-light.png)
+
+</details>
 
 ---
 

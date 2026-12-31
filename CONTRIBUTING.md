@@ -11,6 +11,7 @@ Thank you for your interest in improving **Antigravity Usage Dashboard**!
 - [`plugin/src/`](./plugin/src/) & [`plugin/build-ui.mjs`](./plugin/build-ui.mjs) — Frontend source (`app.js`, `app.css`, `ui-logic.mjs`) and `esbuild` bundler producing `plugin/app.html`
 - [`plugin/tests/`](./plugin/tests/) — Automated test suite and transcript fixtures
 - [`scripts/ci-smoke.mjs`](./scripts/ci-smoke.mjs) — End-to-end installer smoke test run in CI
+- [`scripts/screenshots.mjs`](./scripts/screenshots.mjs) — Reproducible headless-Chrome README screenshot generator using isolated synthetic demo data
 - [`PROMPT.md`](./PROMPT.md) — Guided install/upgrade prompt for Antigravity agents
 - [`SECURITY.md`](./SECURITY.md) — Security architecture and vulnerability reporting policy
 

@@ -4,9 +4,22 @@
 
 專為 **Antigravity** 打造的本機 MCP App 外掛程式，用來即時監控帳號剩餘額度並分析本機對話的 Token 用量，全程不呼叫任何外部 LLM API、零額外 Token 消耗。
 
-| 深色主題（Dark Theme） | 淺色主題（Light Theme） |
-| :---: | :---: |
-| ![Antigravity Usage Dashboard — Dark Theme](./docs/screenshots/dashboard-dark.png) | ![Antigravity Usage Dashboard — Light Theme](./docs/screenshots/dashboard-light.png) |
+![Antigravity Usage Dashboard 深色主題繁體中文主畫面，顯示官方即時額度、每 5 小時與每週（7 天）滾動額度估算，以及 7 天 KPI 總覽卡片](./docs/screenshots/dashboard-zh-TW-dark.png)
+
+*以上與下方截圖皆使用虛構示範數據。*
+
+<details>
+<summary>更多截圖（模型分布、每日趨勢、常用工具與淺色主題）</summary>
+
+<br />
+
+![Antigravity Usage Dashboard 深色主題分析檢視，顯示 Gemini、Claude 與 OpenAI 模型用量分布、7 天每日堆疊 Token 趨勢圖以及前 12 大常用工具](./docs/screenshots/dashboard-analytics-dark.png)
+
+<br />
+
+![Antigravity Usage Dashboard 淺色主題主畫面，顯示官方即時額度、每 5 小時與每週（7 天）滾動額度估算，以及 7 天 KPI 總覽卡片](./docs/screenshots/dashboard-light.png)
+
+</details>
 
 ---
 
