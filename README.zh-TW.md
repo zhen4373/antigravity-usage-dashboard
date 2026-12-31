@@ -9,11 +9,7 @@
 *以上與下方截圖皆使用虛構示範數據。*
 
 <details>
-<summary>更多截圖（模型分布、每日趨勢、常用工具與淺色主題）</summary>
-
-<br />
-
-![Antigravity Usage Dashboard 深色主題分析檢視，顯示 Gemini、Claude 與 OpenAI 模型用量分布、7 天每日堆疊 Token 趨勢圖以及前 12 大常用工具](./docs/screenshots/dashboard-analytics-dark.png)
+<summary>淺色主題截圖</summary>
 
 <br />
 

@@ -693,7 +693,6 @@ async function main() {
     const shots = [
       { route: '/host-dark-en', filename: 'dashboard-dark.png', mode: 'overview' },
       { route: '/host-light-en', filename: 'dashboard-light.png', mode: 'overview' },
-      { route: '/host-dark-en', filename: 'dashboard-analytics-dark.png', mode: 'analytics' },
       { route: '/host-dark-zh-tw', filename: 'dashboard-zh-TW-dark.png', mode: 'overview' },
     ];
 

@@ -9,11 +9,7 @@ A local-only MCP App plugin for **Antigravity** that monitors live account quota
 *Screenshots use synthetic demo data.*
 
 <details>
-<summary>More screenshots (Model Distribution, Daily Trend, Top Tools &amp; Light Theme)</summary>
-
-<br />
-
-![Antigravity Usage Dashboard analytics view in Dark Theme showing model usage distribution across Gemini, Claude, and OpenAI, a 7-day stacked daily token trend chart, and top 12 tools](./docs/screenshots/dashboard-analytics-dark.png)
+<summary>Light Theme screenshot</summary>
 
 <br />
 
