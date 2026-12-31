@@ -122,7 +122,7 @@ node scripts/ci-smoke.mjs   # 執行端對端安裝、升級與解除安裝煙�
 
 預設情況下，`install.mjs` 會直接複製預先編譯好的 `plugin/app.html` 並執行 `npm ci --omit=dev --ignore-scripts`，安裝端不需要 `esbuild`。如需於安裝時在本機重新編譯，請加上 `--rebuild`。
 
-專案目錄結構與貢獻規範請見 [`CONTRIBUTING.md`](./CONTRIBUTING.md)，版本紀錄見 [`CHANGELOG.md`](./CHANGELOG.md)，安全政策見 [`SECURITY.md`](./SECURITY.md)。
+專案目錄結構與貢獻規範請見 [`CONTRIBUTING.md`](./CONTRIBUTING.md)，安全政策見 [`SECURITY.md`](./SECURITY.md)。
 
 ---
 

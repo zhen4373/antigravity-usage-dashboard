@@ -12,7 +12,7 @@ Thank you for your interest in improving **Antigravity Usage Dashboard**!
 - [`plugin/tests/`](./plugin/tests/) — Automated test suite and transcript fixtures
 - [`scripts/ci-smoke.mjs`](./scripts/ci-smoke.mjs) — End-to-end installer smoke test run in CI
 - [`PROMPT.md`](./PROMPT.md) — Guided install/upgrade prompt for Antigravity agents
-- [`CHANGELOG.md`](./CHANGELOG.md), [`SECURITY.md`](./SECURITY.md)
+- [`SECURITY.md`](./SECURITY.md) — Security architecture and vulnerability reporting policy
 
 ## Guidelines
 

@@ -122,7 +122,7 @@ node scripts/ci-smoke.mjs   # End-to-end install, upgrade, and uninstall smoke t
 
 By default, `install.mjs` installs the pre-built `plugin/app.html` with `npm ci --omit=dev --ignore-scripts` so end users do not need `esbuild`. Pass `--rebuild` to build `app.html` locally during installation.
 
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the repository layout and contribution guidelines, [`CHANGELOG.md`](./CHANGELOG.md) for release history, and [`SECURITY.md`](./SECURITY.md) for security policy.
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the repository layout and contribution guidelines, and [`SECURITY.md`](./SECURITY.md) for security policy.
 
 ---
 
